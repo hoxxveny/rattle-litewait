@@ -1,0 +1,30 @@
+name: Rattle Litewait verify
+description: Proves your Rattle code on every push, and fails if a proof breaks. Unofficial; not made by Anthropic.
+branding: { icon: check-circle, color: green }
+inputs:
+  bundle:
+    description: An https link to a Rattle Litewait bundle with proofs
+    required: true
+  sha256:
+    description: The bundle's SHA-256. The job trusts what is in the bundle, so check it once and pin it here
+    required: true
+  projects:
+    description: Folders that have a src/ folder, one on each line
+    default: .
+  commands:
+    description: What to run in each project, out of check, test and verify
+    default: verify
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v4
+      with:
+        path: ~/.rattle-litewait-ci
+        key: rattle-litewait-${{ inputs.sha256 }}
+    - shell: bash
+      env:
+        RL_BUNDLE: ${{ inputs.bundle }}
+        RL_SHA256: ${{ inputs.sha256 }}
+        RL_PROJECTS: ${{ inputs.projects }}
+        RL_COMMANDS: ${{ inputs.commands }}
+      run: bash "$GITHUB_ACTION_PATH/lite/ci/verify.sh"

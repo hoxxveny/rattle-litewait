@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget, List, cond, ℕ, ◌+◌, ◌++◌, ◌≡◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.sorting.crate.given use insert-given, sort-given
+from Rattle.sorting.specs use count, insert as put, Sorted
+
+abbrev pub insert {𝓁} : insert-given {𝓁, _}
+insert = record {
+  loop-y = λ now. now.out ++ cond now.is_placed now.y-iterator (put now.x now.y-iterator) ≡ put now.x now.sorted.now;
+}
+
+abbrev pub sort {𝓁} : sort-given {𝓁, _}
+sort = record {
+  loop-item = λ now. Sorted now.sorted × ((x : ℕ) → count x now.sorted + count x now.item-iterator ≡ count x now.items.now);
+}

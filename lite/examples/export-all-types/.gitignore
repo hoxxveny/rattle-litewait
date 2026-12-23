@@ -1,0 +1,6 @@
+# What export and the apps in use/ make
+export/
+node_modules/
+target/
+Cargo.lock
+*.class

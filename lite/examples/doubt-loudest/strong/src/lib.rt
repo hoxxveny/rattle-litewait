@@ -1,0 +1,10 @@
+//! Sound levels, in decibels.
+
+/// The louder of two readings.
+#[total]
+pub fn louder(left: u32, right: u32) -> u32
+    ensures loud { left ≤ result × right ≤ result }
+    ensures one_of_them { result ≡ left ⊎ result ≡ right }
+{
+    if left < right { right } else { left }
+}

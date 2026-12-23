@@ -1,0 +1,24 @@
+#![dialect(Rust)]
+
+//! Calls Python's own library, a Python file of ours, and NumPy if it is installed.
+
+mod python;
+
+fn show(what: &str, result: Result<String, String>) {
+    match result {
+        Ok(json) => println!("{}: {}", what, json),
+        Err(error) => println!("{} failed: {}", what, error),
+    }
+}
+
+fn main() {
+    show("statistics.mean", python::call("statistics", "mean", "[[1, 2, 3, 4]]"));
+    show("a missing function", python::call("math", "nothing", "[]"));
+
+    match python::add_folder("python") {
+        Ok(()) => {}
+        Err(error) => println!("{}", error),
+    }
+    show("greet", python::call("greeting", "greet", "{\"name\": \"Rattle\", \"times\": 2}"));
+    show("numpy.linalg.solve", python::call("numpy", "linalg.solve", "[[[2, 1], [1, 3]], [3, 5]]"));
+}

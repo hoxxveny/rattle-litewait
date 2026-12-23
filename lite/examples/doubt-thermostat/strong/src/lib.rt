@@ -1,0 +1,19 @@
+//! A thermostat's target temperature, in tenths of a degree Celsius.
+
+/// The temperature to aim for: what the person wants, kept within the limits of the room.
+#[total]
+pub fn target(wanted: u16, coldest: u16, warmest: u16) -> u16
+    requires { coldest ≤ warmest }
+    ensures within { coldest ≤ result × result ≤ warmest }
+    ensures respected { coldest ≤ wanted → wanted ≤ warmest → result ≡ wanted }
+    ensures too_cold { wanted < coldest → result ≡ coldest }
+    ensures too_warm { warmest < wanted → result ≡ warmest }
+{
+    if wanted < coldest {
+        return coldest;
+    }
+    if wanted > warmest {
+        return warmest;
+    }
+    wanted
+}

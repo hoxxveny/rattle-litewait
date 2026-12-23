@@ -1,0 +1,12 @@
+#![dialect(Rust)]
+
+//! A crate that hides a C function behind a safe one.
+
+// The compiler can't check this against c/adler32.c. A slice is two of C's parameters: the address and the length.
+unsafe extern "C" {
+    safe fn adler32_of(bytes: &[u8]) -> u32;
+}
+
+pub fn adler32(text: &str) -> u32 {
+    adler32_of(text.as_bytes())
+}

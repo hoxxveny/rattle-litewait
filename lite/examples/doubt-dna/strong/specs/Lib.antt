@@ -1,0 +1,6 @@
+from RattleGenerated.Prelude use List, [], cond, eqb, ℕ, ◌+◌, ◌||◌, ◌∷◌
+
+-- G is 71 and C is 67.
+abbrev pub count_gc : List ℕ → ℕ
+count_gc [] = 0
+count_gc (base ∷ rest) = cond (eqb base 71 || eqb base 67) 1 0 + count_gc rest

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# rattle-litewait doubt: changes the code in small ways, and shows which changes its proof doesn't notice. docs/DOUBT.md
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+command -v python3 >/dev/null 2>&1 || { echo "rattle-litewait: 'doubt' needs Python 3.9 or later" >&2; exit 1; }
+export PYTHONDONTWRITEBYTECODE=1
+exec python3 "$here/../doubt/doubt.py" "$@"

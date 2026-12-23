@@ -1,0 +1,4 @@
+# Scripts and sources keep Linux line endings, even when Git for Windows checks them out.
+* text=auto eol=lf
+*.png binary
+*.woff2 binary

@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""A project that uses the rules. In your own, change `path`, or use an `archive_override` or `git_override`."""
+
+module(name = "rattle_litewait_example")
+
+bazel_dep(name = "rattle_litewait")
+local_path_override(
+    module_name = "rattle_litewait",
+    path = "..",
+)
+
+# The bundle is at $RATTLE_LITEWAIT_HOME, or else ~/.rattle-litewait. To put it elsewhere, uncomment this:
+# rattle_litewait = use_extension("@rattle_litewait//:extensions.bzl", "rattle_litewait")
+# rattle_litewait.bundle(path = "/opt/rattle-litewait")

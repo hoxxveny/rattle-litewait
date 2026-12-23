@@ -1,0 +1,10 @@
+# Windows: save this as C:\Users\<you>\.wslconfig, then run `wsl --shutdown` in PowerShell and reopen Ubuntu.
+# WSL2 gets only half of your RAM by default. These numbers suit an 8 GB laptop. We have not tested them on one.
+[wsl2]
+memory=6GB        # leaves about 2 GB for Windows itself
+swap=16GB         # Linux swap inside WSL, stored on your C: drive (needs that much free space)
+processors=4      # your number of cores, or fewer
+
+# For the memory cap in rattle-litewait (systemd-run), also put this in /etc/wsl.conf inside Ubuntu:
+#   [boot]
+#   systemd=true

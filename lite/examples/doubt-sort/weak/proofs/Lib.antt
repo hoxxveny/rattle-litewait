@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use ThisTarget, List, [], leb, ltb, ℕ, ◌<◌, ◌≡◌, ◌≤◌, ◌⊎◌, ◌∷◌
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.sorting.specs use NoneBelow, Sorted, insert as put
+from std.List use append_assoc, append-nil
+from std.Logic use inl, inr
+
+none_below-weaken : (low high : ℕ) (ys : List ℕ) → low ≤ high → NoneBelow high ys → NoneBelow low ys
+none_below-weaken _ _ [] _ _ = tt
+none_below-weaken low high (y ∷ ys) le all =
+  let first : high ≤ y = all.0 in (omega, none_below-weaken low high ys le all.1)
+
+none_below-put : (low x : ℕ) (ys : List ℕ) → low ≤ x → NoneBelow low ys → NoneBelow low (put x ys)
+none_below-put _ _ [] le _ = (le, tt)
+none_below-put low x (y ∷ ys) le all = grind (none_below-put low x ys le all.1)
+
+pub sorted-put : (x : ℕ) (ys : List ℕ) → Sorted ys → Sorted (put x ys)
+sorted-put _ [] _ = (tt, tt)
+sorted-put x (y ∷ ys) all = grind (none_below-weaken x y ys, none_below-put y x ys, sorted-put x ys all.1)
+
+pub ruleset default_tactic = (auto, append_assoc, append-nil, sorted-put)

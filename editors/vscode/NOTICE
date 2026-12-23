@@ -1,0 +1,8 @@
+Rattle Litewait for VS Code, an unofficial community project. Apache-2.0 (see LICENSE).
+
+syntaxes/antt.tmLanguage.json is upstream's antt/editors/antt.tmLanguage.json, unchanged, from
+https://github.com/anthropics/rattle at commit 3237c1496bb7566637d2bacf51c67d8c984d4e56.
+Copyright 2026 Anthropic PBC, Apache-2.0.
+
+syntaxes/rattle.tmLanguage.json, the snippets and the symbols started from studio/web/lib/monaco-languages.ts of this
+repository. Some snippets quote upstream's guide (rattle/docs/GUIDE.md), Copyright 2026 Anthropic PBC, Apache-2.0.

@@ -1,0 +1,25 @@
+{
+  "name": "rattle-litewait",
+  "displayName": "Rattle Litewait",
+  "version": "0.2.0",
+  "description": "Sets up the Rattle language on an ordinary PC, and lets Claude write, run and prove code with the real proof checker. Unofficial community project.",
+  "author": { "name": "The Rattle Litewait authors", "url": "https://github.com/hoxxveny/rattle-litewait" },
+  "homepage": "https://github.com/hoxxveny/rattle-litewait",
+  "repository": "https://github.com/hoxxveny/rattle-litewait",
+  "license": "Apache-2.0",
+  "keywords": ["rattle", "proof", "verification", "formal-methods"],
+  "skills": ["./rattle-litewait", "./setup"],
+  "mcpServers": {
+    "rattle": {
+      "command": "bash",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/rattle-litewait/scripts/serve.sh", "mcp", "${CLAUDE_PROJECT_DIR}"]
+    }
+  },
+  "lspServers": {
+    "rattle": {
+      "command": "bash",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/rattle-litewait/scripts/serve.sh", "lsp"],
+      "extensionToLanguage": { ".rt": "rattle" }
+    }
+  }
+}

@@ -1,0 +1,29 @@
+#[derive(Drop, Clone, Copy)]
+pub enum Look {
+    Plain,
+    Bright,
+}
+
+#[derive(Drop, Clone, Copy)]
+pub struct Part {
+    pub look: Look,
+    pub weight: f64,
+    pub offset: i16,
+}
+
+#[derive(Drop)]
+pub struct Description {
+    pub look: Look,
+    pub offset: i16,
+    pub words: String,
+    pub weights: Vec<f64>,
+}
+
+/// Structs, enums, text and lists together.
+//@ export
+#[total]
+pub fn describe(part: &Part, look: Look, note: &str) -> Description
+    ensures { (result.look ≡ look) × (result.offset ≡ part.now.offset) × (result.words ≡ note.now) }
+{
+    Description { look, offset: part.offset, words: String::from(note), weights: vec![part.weight] }
+}

@@ -1,0 +1,26 @@
+name: Memory measurement
+description: Share how much memory a Rattle step took on your machine
+labels: [measurement]
+body:
+  - type: input
+    id: step
+    attributes:
+      label: Step
+      placeholder: "rattle-litewait build of hello, RL_THREADS=1"
+    validations:
+      required: true
+  - type: input
+    id: result
+    attributes:
+      label: Peak memory and time
+      description: From lite/builder/measure-peak.sh, or /usr/bin/time -v
+      placeholder: "PEAK_RSS_MB=900, 40 s"
+    validations:
+      required: true
+  - type: input
+    id: machine
+    attributes:
+      label: Machine
+      placeholder: "8 GB RAM, 16 GB swap, i5-8250U, Ubuntu 24.04"
+    validations:
+      required: true

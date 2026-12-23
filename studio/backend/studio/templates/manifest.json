@@ -1,0 +1,671 @@
+[
+  {
+    "id": "hello",
+    "title": "Hello",
+    "description": "Prints hello. The smallest complete program, in the Rust dialect.",
+    "category": "Start here",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/programs/hello",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "contracts-max",
+    "title": "Contracts: max",
+    "description": "A library crate with contracts: the guide's max with an ensures clause, plus a trait with ghost members. Specs in specs/, proofs in proofs/.",
+    "category": "Contracts and proofs",
+    "kind": "library",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/programs/separate/a",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/lib.rt",
+      "specs/Lib.antt",
+      "proofs/Lib.antt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "io-cat",
+    "title": "Proved IO: cat",
+    "description": "Copies standard input to standard output, with a contract about its system calls.",
+    "category": "Contracts and proofs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/programs/cat",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "specs/Lib.antt",
+      "proofs/Events.antt",
+      "proofs/Guarantee.antt",
+      "proofs/Invariants.antt",
+      "proofs/Lib.antt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "save",
+    "title": "Proved IO: save",
+    "description": "A program with specs, invariants and a guarantee about what it writes.",
+    "category": "Contracts and proofs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/programs/save",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "specs/Lib.antt",
+      "proofs/Guarantee.antt",
+      "proofs/Invariants.antt",
+      "proofs/Lib.antt",
+      "proofs/Refutations.antt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-bank",
+    "title": "Bank",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/bank",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-bowling-night",
+    "title": "Bowling night",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts. It ends in a panic on purpose (upstream's note).",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/bowling_night",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-dungeon-crawl",
+    "title": "Dungeon crawl",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts. It ends in a panic on purpose (upstream's note).",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/dungeon_crawl",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-fraction-arithmetic",
+    "title": "Fraction arithmetic",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/fraction_arithmetic",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-game-of-life",
+    "title": "Game of life",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/game_of_life",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-generic-search-tree",
+    "title": "Generic search tree",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/generic_search_tree",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-grades",
+    "title": "Grades",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/grades",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-grocery-receipt",
+    "title": "Grocery receipt",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts. It ends in a panic on purpose (upstream's note).",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/grocery_receipt",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-library-loans",
+    "title": "Library loans",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/library_loans",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-life",
+    "title": "Life",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/life",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-lunar-lander",
+    "title": "Lunar lander",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/lunar_lander",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-matrix-product",
+    "title": "Matrix product",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts. It ends in a panic on purpose (upstream's note).",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/matrix_product",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-maze",
+    "title": "Maze",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/maze",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-maze-solver",
+    "title": "Maze solver",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/maze_solver",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-meter-ring-buffer",
+    "title": "Meter ring buffer",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts. It ends in a panic on purpose (upstream's note).",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/meter_ring_buffer",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-prime-explorer",
+    "title": "Prime explorer",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/prime_explorer",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-rpn",
+    "title": "Rpn",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/rpn",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-search-tree",
+    "title": "Search tree",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/search_tree",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-sequences",
+    "title": "Sequences",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/sequences",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-settings-parser",
+    "title": "Settings parser",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/settings_parser",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-shape-report",
+    "title": "Shape report",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/shape_report",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-shapes",
+    "title": "Shapes",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/shapes",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-tic-tac-toe",
+    "title": "Tic tac toe",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/tic_tac_toe",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-todo",
+    "title": "Todo",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/todo",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-weekly-timesheet",
+    "title": "Weekly timesheet",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts. It ends in a panic on purpose (upstream's note).",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/weekly_timesheet",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  },
+  {
+    "id": "first-word-frequency",
+    "title": "Word frequency",
+    "description": "An ordinary program in the Rust dialect. Verified safe with no contracts.",
+    "category": "First programs",
+    "kind": "binary",
+    "settings": {
+      "deps": [
+        "std"
+      ],
+      "o3": false,
+      "const_eval": false,
+      "axioms": []
+    },
+    "upstream_path": "rattle/tests/first_programs/word_frequency",
+    "upstream_commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "files": [
+      "src/main.rt",
+      "expected-output.txt"
+    ],
+    "status": "untested"
+  }
+]

@@ -1,0 +1,122 @@
+{
+ "\\equiv  equality": {
+  "prefix": "\\equiv",
+  "body": "≡",
+  "description": "≡  equality"
+ },
+ "\\x  and / product": {
+  "prefix": "\\x",
+  "body": "×",
+  "description": "×  and / product"
+ },
+ "\\uplus  or / sum": {
+  "prefix": "\\uplus",
+  "body": "⊎",
+  "description": "⊎  or / sum"
+ },
+ "\\to  implies / function type": {
+  "prefix": "\\to",
+  "body": "→",
+  "description": "→  implies / function type"
+ },
+ "\\mapsto  elim arm": {
+  "prefix": "\\mapsto",
+  "body": "↦",
+  "description": "↦  elim arm"
+ },
+ "\\lambda  function": {
+  "prefix": "\\lambda",
+  "body": "λ",
+  "description": "λ  function"
+ },
+ "\\N  natural numbers": {
+  "prefix": "\\N",
+  "body": "ℕ",
+  "description": "ℕ  natural numbers"
+ },
+ "\\Z  integers": {
+  "prefix": "\\Z",
+  "body": "ℤ",
+  "description": "ℤ  integers"
+ },
+ "\\Q  rationals": {
+  "prefix": "\\Q",
+  "body": "ℚ",
+  "description": "ℚ  rationals"
+ },
+ "\\R  reals": {
+  "prefix": "\\R",
+  "body": "ℝ",
+  "description": "ℝ  reals"
+ },
+ "\\top  true / unit": {
+  "prefix": "\\top",
+  "body": "⊤",
+  "description": "⊤  true / unit"
+ },
+ "\\bot  false / empty": {
+  "prefix": "\\bot",
+  "body": "⊥",
+  "description": "⊥  false / empty"
+ },
+ "\\{{  instance argument open": {
+  "prefix": "\\{{",
+  "body": "⦃",
+  "description": "⦃  instance argument open"
+ },
+ "\\}}  instance argument close": {
+  "prefix": "\\}}",
+  "body": "⦄",
+  "description": "⦄  instance argument close"
+ },
+ "\\ell  universe level": {
+  "prefix": "\\ell",
+  "body": "𝓁",
+  "description": "𝓁  universe level"
+ },
+ "\\le  less or equal": {
+  "prefix": "\\le",
+  "body": "≤",
+  "description": "≤  less or equal"
+ },
+ "\\ge  greater or equal": {
+  "prefix": "\\ge",
+  "body": "≥",
+  "description": "≥  greater or equal"
+ },
+ "\\ne  not equal": {
+  "prefix": "\\ne",
+  "body": "≠",
+  "description": "≠  not equal"
+ },
+ "\\iff  if and only if": {
+  "prefix": "\\iff",
+  "body": "↔",
+  "description": "↔  if and only if"
+ },
+ "\\forall  for all": {
+  "prefix": "\\forall",
+  "body": "∀",
+  "description": "∀  for all"
+ },
+ "\\exists  exists": {
+  "prefix": "\\exists",
+  "body": "∃",
+  "description": "∃  exists"
+ },
+ "\\neg  not": {
+  "prefix": "\\neg",
+  "body": "¬",
+  "description": "¬  not"
+ },
+ "\\lla  escaped name open": {
+  "prefix": "\\lla",
+  "body": "«",
+  "description": "«  escaped name open"
+ },
+ "\\rra  escaped name close": {
+  "prefix": "\\rra",
+  "body": "»",
+  "description": "»  escaped name close"
+ }
+}

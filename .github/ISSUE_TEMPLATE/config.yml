@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Rattle language questions
+    url: https://github.com/anthropics/rattle
+    about: Questions about the Rattle language itself belong to upstream (research preview, not maintained).

@@ -1,0 +1,10 @@
+{
+  "lite": {
+    "url": "https://github.com/hoxxveny/rattle-litewait/releases/download/v0.2.0/rattle-litewait-3237c1496bb7-x86_64-linux.tar.gz",
+    "sha256": "bd319a6c0504d449ab12501dabe3fe95b723ec7dc1b878a31bc0dcd05bc220e8"
+  },
+  "proofs": {
+    "url": "https://github.com/hoxxveny/rattle-litewait/releases/download/v0.2.0/rattle-litewait-with-proofs-3237c1496bb7-x86_64-linux.tar.xz",
+    "sha256": "86aff5ea29d33a6e9a3a8a61ef8fab80e4540117b92a5cd9207deff77500c3d1"
+  }
+}

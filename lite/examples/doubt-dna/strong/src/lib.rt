@@ -1,0 +1,16 @@
+#![targets("x86_64-linux")]
+//! Counting in a DNA sequence, which is text of the letters A, C, G and T.
+
+/// How many bases are G or C. (Such pairs hold a strand together more strongly.)
+#[total]
+pub fn count_gc(bases: &[u8]) -> usize
+    ensures { result ≡ specs.count_gc bases.now }
+{
+    let mut count = 0;
+    for &base in bases {
+        if base == b'G' || base == b'C' {
+            count += 1;
+        }
+    }
+    count
+}

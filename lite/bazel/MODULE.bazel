@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+
+"""Bazel rules that build Rattle programs, with or without C, using a prebuilt Rattle Litewait bundle. See docs/BAZEL.md."""
+
+module(name = "rattle_litewait")
+
+# No bazel_dep: the rules need only Bazel itself, the bundle and gcc. In particular, no Rust toolchain.
+bundle = use_extension("//:extensions.bzl", "rattle_litewait")
+use_repo(bundle, "rattle_litewait_bundle")

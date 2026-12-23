@@ -1,0 +1,22 @@
+# HTTPS for Rattle Studio. Caddy gets a certificate for STUDIO_DOMAIN automatically.
+# /api goes to the API (with streaming left unbuffered, for live build events); everything else to the web app.
+{$STUDIO_DOMAIN} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+}

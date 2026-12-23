@@ -1,0 +1,22 @@
+from RattleGenerated.Prelude use
+    List, [], cond, eqb, leb, length, ℕ, ⊤, ◌+◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≤◌
+
+-- No number in the list is below the limit.
+abbrev pub NoneBelow : ℕ → List ℕ → Type 0
+NoneBelow _ [] = ⊤
+NoneBelow limit (x ∷ rest) = limit ≤ x × NoneBelow limit rest
+
+-- Each number is at most all those after it.
+abbrev pub Sorted : List ℕ → Type 0
+Sorted [] = ⊤
+Sorted (x ∷ rest) = NoneBelow x rest × Sorted rest
+
+-- The list with x put before the first number that isn't smaller.
+abbrev pub insert : ℕ → List ℕ → List ℕ
+insert x [] = [ x ]
+insert x (y ∷ rest) = cond (leb x y) (x ∷ y ∷ rest) (y ∷ insert x rest)
+
+-- How often a number is in the list.
+abbrev pub count : ℕ → List ℕ → ℕ
+count _ [] = 0
+count x (y ∷ rest) = cond (eqb x y) 1 0 + count x rest

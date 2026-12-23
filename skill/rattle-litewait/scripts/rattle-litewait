@@ -1,0 +1,1238 @@
+#!/usr/bin/env bash
+# rattle-litewait: use Anthropic's Rattle on an ordinary PC (8 GB RAM is the target).
+#
+# It runs only upstream's own `rattle` steps, with a prebuilt compiler and standard library from the bundle, few
+# threads, and a memory cap. It adds no compiler code of its own. The steps and their options are those of
+# upstream's bazel/rules.bzl and bazel/proofs.bzl. `rattle-litewait help` lists the commands.
+if [ -z "${BASH_VERSINFO:-}" ] || ((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1] < 404)); then
+  echo "rattle-litewait: needs bash 4.4 or later" >&2; exit 2
+fi
+set -euo pipefail
+unset CDPATH
+
+VERSION=0.2.0
+SELF=$(readlink -f "$0")   # absolute, so doctor can call it again from other folders
+HERE=$(dirname "$SELF")
+RL_HOME=${RATTLE_LITEWAIT_HOME:-$(dirname "$HERE")}
+[ ! -d "$RL_HOME" ] || RL_HOME=$(cd "$RL_HOME" && pwd)
+RATTLE=$RL_HOME/bin/rattle
+LIB=$RL_HOME/lib
+PROOFS=$RL_HOME/proofs
+LIBEXEC=$(dirname "$HERE")/libexec
+[ -d "$LIBEXEC" ] || LIBEXEC=$RL_HOME/libexec
+LIBS=(core os access heap global alloc std)
+THREADS=${RL_THREADS:-2}
+OUT=.rattle-litewait
+CONF=rattle-litewait.conf
+
+# The standard library's crates in the order that proofs link them, and what each one uses (upstream's library/*/BUILD.bazel).
+LINK_ORDER=(core os access global alloc heap std)
+declare -A LIB_DEPS=([core]="" [os]="core" [access]="core os" [global]="core" [alloc]="core global"
+  [heap]="core access os" [std]="core access alloc global heap os")
+
+# Exit codes of `run` that no program's own status explains.
+UNDEFINED_BEHAVIOUR=70 NOT_FINISHED=71
+
+# ---- Messages ----------------------------------------------------------------------------------------------------
+
+color_on() { [ -t "$1" ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != dumb ]; }
+RED="" GREEN="" YELLOW="" PLAIN=""      # for stdout
+ERED="" EYELLOW="" EPLAIN=""  # for stderr
+if color_on 1; then RED=$'\e[31m' GREEN=$'\e[32m' YELLOW=$'\e[33m' PLAIN=$'\e[0m'; fi
+if color_on 2; then ERED=$'\e[31m' EYELLOW=$'\e[33m' EPLAIN=$'\e[0m'; fi
+
+say()   { printf '%s\n' "$*" >&2; }
+die()   { say "${ERED}rattle-litewait: $*$EPLAIN"; exit 1; }
+usage_error() { say "${ERED}rattle-litewait: $*$EPLAIN"; exit 2; }
+unproved() { say "$1 (${EYELLOW}UNPROVED$EPLAIN: no proof was checked, and even safe code can corrupt memory)"; }
+ok()    { printf '  %s[ok]%s   %s\n' "$GREEN" "$PLAIN" "$*"; }
+bad()   { printf '  %s[FAIL]%s %s\n' "$RED" "$PLAIN" "$*"; FAILED=1; }
+warn()  { printf '  %s[warn]%s %s\n' "$YELLOW" "$PLAIN" "$*"; }
+
+join()  { local IFS=$1; shift; printf '%s' "$*"; }
+has()   { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
+is_std() { [ -n "${LIB_DEPS[$1]+x}" ]; }
+
+ram_kib()  { awk '/^MemTotal/ {print $2}' /proc/meminfo; }
+swap_kib() { awk '/^SwapTotal/ {print $2}' /proc/meminfo; }
+
+# ---- The bundle --------------------------------------------------------------------------------------------------
+
+need_bundle() {
+  [ -x "$RATTLE" ] || die "no compiler at $RATTLE. Unpack the Rattle Litewait bundle there, or set RATTLE_LITEWAIT_HOME."
+  [[ $THREADS =~ ^[1-9][0-9]{0,2}$ ]] || usage_error "RL_THREADS has to be a number from 1 to 999, and it is '$THREADS'"
+  local c
+  for c in "${LIBS[@]}"; do
+    [ -f "$LIB/$c.rti" ] && [ -f "$LIB/$c.rtc" ] || die "the bundle is missing $LIB/$c.rti or $c.rtc"
+  done
+}
+
+need_code() { # EXTENSION...: the library's files for a step that writes machine code
+  local c x
+  for c in "${LIBS[@]}"; do for x; do
+    [ -f "$LIB/$c.$x" ] || die "the bundle is missing $LIB/$c.$x, which this command needs"
+  done; done
+}
+
+need_libexec() {
+  [ -e "$LIBEXEC/$1" ] || die "$LIBEXEC/$1 is missing, and this command needs it. Install the bundle again."
+}
+
+# Whether systemd can cap a command's memory. The answer is kept, since asking takes a while.
+can_cap() {
+  if [ -z "${CAN_CAP:-}" ]; then
+    CAN_CAP=no
+    if command -v systemd-run >/dev/null 2>&1 \
+       && systemd-run --user --scope --quiet -p MemoryMax=1G true >/dev/null 2>&1; then CAN_CAP=yes; fi
+  fi
+  [ $CAN_CAP = yes ]
+}
+
+# Runs a compiler command under a memory cap. A cgroup cap (systemd-run) is used, not `ulimit -v`: upstream warns
+# that `ulimit -v` breaks AnTT, which reserves far more address space than it uses (docs/THREAT_MODEL_DETAILS.md).
+capped() {
+  local cap=${RL_MEMORY_MAX:-}
+  if [ -z "$cap" ]; then cap="$(( $(ram_kib) * 3 / 4 / 1024 ))M"; fi
+  if [ "$cap" != off ] && can_cap; then
+    systemd-run --user --scope --quiet -p MemoryMax="$cap" -- "$@"
+  else
+    "$@"
+  fi
+}
+
+# step NAME WORD...: runs one step of the compiler.
+step() { local name=$1; shift; capped "$RATTLE" "$name" --threads "$THREADS" "$@"; }
+
+# ---- Projects ----------------------------------------------------------------------------------------------------
+
+# A crate's settings, by its name. They come from its rattle-litewait.conf, which `help config` describes.
+declare -A C_DIR=() C_ROOT=() C_DEPS=() C_TEST_DEPS=() C_AXIOMS=() C_UNPROVED=() C_DEPTH=()
+CONF_NAME=""
+
+is_name() { [[ $1 =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ "$1" != _ ]; }
+
+# read_conf FILE CRATE: reads the settings of one crate. The file is only ever read as text, and never run.
+read_conf() {
+  local file=$1 crate=$2 line number=0 key word deps="" test_deps="" axioms="" unproved="" depth="" uses_std=1
+  local -a words
+  CONF_NAME=""
+  conf_error() { usage_error "$file line $number: $*"; }
+  if [ -e "$file" ]; then
+    [ -f "$file" ] && [ -r "$file" ] || usage_error "can't read $file"
+    while IFS= read -r line || [ -n "$line" ]; do
+      number=$((number + 1))
+      line=${line%$'\r'}
+      read -ra words <<< "$line" || true
+      [ ${#words[@]} -gt 0 ] || continue
+      key=${words[0]}
+      [[ $key != \#* ]] || continue
+      words=("${words[@]:1}")
+      case $key in
+        no-std) [ ${#words[@]} = 0 ] || conf_error "'no-std' takes no value"; uses_std="" ;;
+        name | type-depth) [ ${#words[@]} = 1 ] || conf_error "'$key' takes one value" ;;
+        deps | test-deps | axiom | unproved) [ ${#words[@]} -gt 0 ] || conf_error "'$key' needs at least one value" ;;
+        *) conf_error "unknown setting '$key'. There are: name, deps, test-deps, no-std, axiom, unproved, type-depth" ;;
+      esac
+      for word in "${words[@]}"; do
+        case $key in
+          name) is_name "$word" || conf_error "'$word' isn't a crate name (letters, digits and _)"; CONF_NAME=$word ;;
+          deps) is_name "$word" || conf_error "'$word' isn't a crate name (letters, digits and _)"; deps+=" $word" ;;
+          test-deps) is_name "$word" || conf_error "'$word' isn't a crate name (letters, digits and _)"; test_deps+=" $word" ;;
+          axiom) [[ $word =~ ^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)+$ && $word != -* ]] \
+                   || conf_error "'$word' isn't an axiom's whole name, like Prim.Axiom.lem"; axioms+=" $word" ;;
+          unproved) [[ $word =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]] || conf_error "'$word' isn't a module, like io-error"
+                    unproved+=" $word" ;;
+          type-depth) [[ $word =~ ^[0-9]{1,4}$ ]] || conf_error "'type-depth' takes a number"; depth=$((10#$word)) ;;
+        esac
+      done
+    done < "$file"
+  fi
+
+  local all="core" d
+  [ -z "$uses_std" ] || all+=" std"
+  for d in $deps; do
+    [ -n "$uses_std" ] || [ "$d" != std ] || usage_error "$file says both 'no-std' and 'deps std'"
+    has "$all" "$d" || all+=" $d"
+  done
+  C_DEPS[$crate]=$all C_TEST_DEPS[$crate]=${test_deps# }
+  C_AXIOMS[$crate]=${axioms# } C_UNPROVED[$crate]=${unproved# } C_DEPTH[$crate]=$depth
+}
+
+# The crate name that a folder gives: in lower case, and with _ for what a name can't have.
+crate_name() {
+  local name=${RL_CRATE:-$(basename "$PWD")}
+  name=$(printf '%s' "$name" | LC_ALL=C tr -c 'A-Za-z0-9_\n' '_' | LC_ALL=C tr 'A-Z\n' 'a-z_')
+  case $name in [a-z_]*) ;; *) name=app_$name ;; esac
+  printf '%s' "$name"
+}
+
+# Finds the project in the current folder. Sets CRATE, KIND (program or library), ROOT and CRATES_DIR.
+need_project() {
+  if [ -f src/main.rt ]; then
+    KIND=program ROOT=src/main.rt
+    [ ! -f src/lib.rt ] || say "note: this uses src/main.rt and ignores src/lib.rt. Move the library to crates/NAME/src/lib.rt"
+  elif [ -f src/lib.rt ]; then
+    KIND=library ROOT=src/lib.rt
+  else
+    die "no src/main.rt or src/lib.rt here. Run this inside a project folder, or make one with: rattle-litewait new NAME"
+  fi
+
+  # Local crates lie in crates/. A crate that is itself in such a folder can use the ones beside it.
+  CRATES_DIR=crates
+  if [ ! -d crates ] && [ "$(basename "$(dirname "$PWD")")" = crates ]; then CRATES_DIR=..; fi
+
+  read_conf "$CONF" .
+  CRATE=${CONF_NAME:-}
+  if [ -z "$CRATE" ] || [ -n "${RL_CRATE:-}" ]; then CRATE=$(crate_name); fi
+  local all="${LIBS[*]}"
+  ! has "$all crate self super extern" "$(tr 'A-Z' 'a-z' <<< "$CRATE")" \
+    || die "a crate can't be called '$CRATE'. Choose another with a line 'name NAME' in $CONF"
+  C_DEPS[$CRATE]=${C_DEPS[.]} C_TEST_DEPS[$CRATE]=${C_TEST_DEPS[.]} C_AXIOMS[$CRATE]=${C_AXIOMS[.]}
+  C_UNPROVED[$CRATE]=${C_UNPROVED[.]} C_DEPTH[$CRATE]=${C_DEPTH[.]}
+  C_DIR[$CRATE]=. C_ROOT[$CRATE]=$ROOT
+
+  # A path with a comma can't go in `build`'s NAME=ROOT,DEPENDENCY words.
+  mkdir -p "$OUT"
+  if [[ $LIB == *,* ]]; then ln -sfn "$LIB" "$OUT/lib.link"; LIB=$OUT/lib.link; fi
+}
+
+# load_local CRATE USER: finds a local crate and reads its settings, once.
+load_local() {
+  local crate=$1 user=$2 dir=$CRATES_DIR/$1
+  [ -z "${C_DIR[$crate]+x}" ] || return 0
+  if [ ! -d "$dir" ]; then
+    die "$user uses the crate '$crate', but there is no folder $dir, and the standard library's crates are: ${LIBS[*]}"
+  fi
+  [ -f "$dir/src/lib.rt" ] || die "the crate '$crate' has no $dir/src/lib.rt"
+  read_conf "$dir/$CONF" "$crate"
+  if [ -n "$CONF_NAME" ] && [ "$CONF_NAME" != "$crate" ]; then
+    die "$dir/$CONF calls the crate '$CONF_NAME', but a crate in $CRATES_DIR/ has its folder's name"
+  fi
+  C_DIR[$crate]=$dir C_ROOT[$crate]=$dir/src/lib.rt
+}
+
+# find_below CRATE [with-tests]: sets BELOW to the local crates that it needs, each after those that it uses, and
+# STD_BELOW to the standard library's, in link order. DIRECT gets the crates that it names.
+find_below() {
+  local crate=$1 c d all=""
+  BELOW=() STD_BELOW=() DIRECT=${C_DEPS[$crate]}
+  if [ "${2:-}" = with-tests ]; then
+    for d in ${C_TEST_DEPS[$crate]}; do has "$DIRECT" "$d" || DIRECT+=" $d"; done
+  fi
+  local -A state=([$crate]=open)
+  visit_all "$crate" "$DIRECT"
+  for c in "${BELOW[@]}"; do all+=" ${C_DEPS[$c]}"; done
+  for c in $DIRECT $all; do if is_std "$c"; then all+=" $c ${LIB_DEPS[$c]}"; fi; done
+  for c in "${LINK_ORDER[@]}"; do if has "$all" "$c"; then STD_BELOW+=("$c"); fi; done
+}
+
+visit_all() { # USER DEPS: the recursion of find_below, whose `state` it shares
+  local user=$1 d
+  for d in $2; do
+    if is_std "$d"; then continue; fi
+    case ${state[$d]:-} in
+      done) continue ;;
+      open) die "the crates '$user' and '$d' depend on each other, which Rattle doesn't allow" ;;
+    esac
+    load_local "$d" "'$user'"
+    state[$d]='open'
+    visit_all "$d" "${C_DEPS[$d]}"
+    state[$d]='done'
+    BELOW+=("$d")
+  done
+}
+
+# ---- Compiling one crate -----------------------------------------------------------------------------------------
+
+BUILT=$OUT/crates.d   # local crates' files. A crate's name has no dot, so no program's file is called this.
+
+# Where a crate's files are, without their extension.
+base_of() { if is_std "$1"; then printf '%s' "$LIB/$1"; else printf '%s' "$BUILT/$1"; fi; }
+
+# faces DEPS: sets FACES to the options that give a step the crates that its own crate names.
+faces() {
+  local d base
+  FACES=()
+  for d in $1; do
+    base=$(base_of "$d")
+    FACES+=(--interface "$base.rti" --codegen-interface "$base.rtc")
+  done
+}
+
+# write_interface CRATE BASE [OPTION...], with FACES set
+write_interface() {
+  step interface --crate-name "$1" --output "$2.rti" --codegen-output "$2.rtc" "${@:3}" "${FACES[@]}" "${C_ROOT[$1]}"
+}
+
+# write_code CRATE ROOT BASE [OPTION...], with FACES, BELOW and LEVEL set: its bodies and its object.
+write_code() {
+  local crate=$1 root=$2 base=$3 c below=()
+  step bodies --crate-name "$crate" --output "$base.rtb" --export-output "$base.rtg" "${@:4}" "${FACES[@]}" "$root" || return
+  # A release build compiles every crate as one, from their bodies.
+  [ "$LEVEL" != release ] || return 0
+  for c in "${LINK_ORDER[@]}" "${BELOW[@]}"; do below+=("$(base_of "$c").rtg"); done
+  step object --crate-name "$crate" --output "$base.rts" "$base.rtb" "${below[@]}" "${EXTRA_EXPORTS[@]}"
+}
+EXTRA_EXPORTS=()
+LEVEL=dev
+
+# Writes the interfaces of the crates in BELOW, and with `code` their code too.
+compile_below() {
+  local c below=("${BELOW[@]}") i
+  [ ${#below[@]} -gt 0 ] || return 0
+  mkdir -p "$BUILT"
+  for ((i = 0; i < ${#below[@]}; i++)); do
+    c=${below[i]}
+    faces "${C_DEPS[$c]}"
+    write_interface "$c" "$BUILT/$c" || return
+    if [ "${1:-}" = code ]; then
+      BELOW=("${below[@]:0:i}")
+      write_code "$c" "${C_ROOT[$c]}" "$BUILT/$c" || return
+    fi
+  done
+  BELOW=("${below[@]}")
+}
+
+# ---- C code ------------------------------------------------------------------------------------------------------
+
+# Whether the project has C code. One that calls only libc needs a c/link.txt too, which may be empty.
+uses_c() { compgen -G 'c/*.c' >/dev/null || [ -f c/link.txt ]; }
+
+# make_image OUT_IMAGE CRATE OBJECT...: links the project's c/ folder and libc, for these objects. libexec/foreign.sh
+# describes `foreign_image`. This is the only place that calls it.
+make_image() {
+  [ -f "$LIBEXEC/foreign.sh" ] || die "this project has C code in c/, and $LIBEXEC/foreign.sh, which links it, is missing"
+  # shellcheck source=/dev/null
+  . "$LIBEXEC/foreign.sh"
+  RATTLE=$RATTLE FOREIGN_CRATE=$2 foreign_image "$1" "$OUT/foreign.d" -- "${@:3}"
+}
+
+# link_program CRATE EXECUTABLE BASE: links a crate that write_code compiled with those below it.
+link_program() {
+  local crate=$1 executable=$2 base=$3 c objects=() bodies=() image=()
+  rm -f "$executable"
+  if [ "$LEVEL" = release ]; then
+    for c in "${LINK_ORDER[@]}" "${BELOW[@]}"; do bodies+=("$(base_of "$c").rtb"); done
+    objects=("$base.program.rts")
+    step object --crate-name "$crate" --output "${objects[0]}" "$base.rtb" "${bodies[@]}" -O3 --whole-program || return
+  else
+    for c in "${LINK_ORDER[@]}" "${BELOW[@]}"; do objects+=("$(base_of "$c").rts"); done
+    objects+=("${EXTRA_OBJECTS[@]}" "$base.rts")
+  fi
+  if uses_c; then
+    make_image "$base.image" "$crate" "${objects[@]}" || return
+    image=(--image "$base.image")
+  fi
+  step link --unproved --crate-name "$crate" --output "$executable" "${image[@]}" "${objects[@]}"
+}
+EXTRA_OBJECTS=()
+
+# ---- Commands ----------------------------------------------------------------------------------------------------
+
+# Prints how a program ended, in the words upstream uses: panics end with SIGILL, a stack overflow with SIGTRAP.
+explain_exit() {
+  local code=$1
+  case $code in
+    0)   ;;
+    132) say "the program panicked (SIGILL, exit 132)" ;;
+    133) say "the program ran out of stack or memory (SIGTRAP, exit 133)" ;;
+    *)   if [ "$code" -gt 128 ]; then say "the program was stopped by signal $((code - 128)) (exit $code)"
+         else say "the program exited with code $code"; fi ;;
+  esac
+}
+
+no_arguments() { # COMMAND ARGUMENT...
+  [ $# = 1 ] || usage_error "'$1' doesn't take '$2'. Try: rattle-litewait help $1"
+}
+
+cmd_doctor() {
+  no_arguments doctor "$@"
+  FAILED=0
+  echo "Rattle Litewait doctor"
+  if [ "$(uname -s)" = Linux ]; then ok "Linux"; else bad "not Linux. On Windows use WSL2; on a Mac use a Linux VM (see README)."; fi
+  if [ "$(uname -m)" = x86_64 ]; then ok "x86-64"; else bad "CPU is $(uname -m); Rattle needs x86-64 with AVX2"; fi
+  if grep -qw avx2 /proc/cpuinfo 2>/dev/null; then ok "AVX2"; else bad "no AVX2; Rattle's compiler needs it (Intel Haswell 2013+ or AMD Ryzen)"; fi
+  local ram=$(( $(ram_kib) / 1024 / 1024 )) swap=$(( $(swap_kib) / 1024 / 1024 ))
+  if [ "$ram" -ge 3 ]; then ok "RAM ${ram} GiB, swap ${swap} GiB"; else warn "RAM ${ram} GiB is very low"; fi
+  if [ $((ram + swap)) -lt 6 ]; then
+    warn "'rattle-litewait verify' takes about 1 GB for a small program and more for a large one; setup/add-swap.sh in the bundle adds swap"
+  fi
+  local free_gb
+  free_gb=$(df -Pk . | awk 'NR==2 {print int($4/1024/1024)}')
+  if [ "$free_gb" -ge 2 ]; then ok "${free_gb} GB free disk here"; else warn "only ${free_gb} GB free disk"; fi
+  if can_cap; then
+    ok "memory cap available (systemd-run)"
+  else
+    warn "no systemd-run memory cap; builds run uncapped (on WSL2, set systemd=true in /etc/wsl.conf)"
+  fi
+  if [ -x "$RATTLE" ]; then
+    ok "compiler at $RATTLE"
+    if [ -f "$RL_HOME/SHA256SUMS" ]; then
+      if (cd "$RL_HOME" && sha256sum --quiet -c SHA256SUMS); then ok "bundle files match SHA256SUMS"
+      else bad "bundle files do not match SHA256SUMS"; fi
+    else
+      warn "no SHA256SUMS in the bundle; cannot check it"
+    fi
+    local c x missing=0
+    for c in "${LIBS[@]}"; do for x in rti rtc rts rtg; do [ -f "$LIB/$c.$x" ] || missing=1; done; done
+    if [ $missing = 0 ]; then ok "standard library files"; else bad "standard library files are missing from $LIB"; fi
+    missing=0
+    for c in "${LIBS[@]}"; do [ -f "$LIB/$c.rtb" ] || missing=1; done
+    if [ $missing = 0 ]; then ok "standard library bodies for --release"; else warn "no .rtb files in $LIB; --release will not work"; fi
+    if [ -d "$LIB/mir" ]; then ok "library MIR for the interpreter"; else warn "no $LIB/mir; 'rattle-litewait run' will not work, use run-native"; fi
+    if [ -f "$LIBEXEC/run-tests.sh" ] && [ -f "$LIBEXEC/harness/plain.rt" ]; then ok "test runner"
+    else warn "no test runner in $LIBEXEC; 'rattle-litewait test' will not work"; fi
+    if [ -d "$PROOFS" ]; then ok "library proofs for 'rattle-litewait verify' (not checked here)"
+    else warn "no proofs in this bundle; 'rattle-litewait verify' will not work"; fi
+    if command -v gcc >/dev/null 2>&1; then ok "gcc, for projects that call C"; else warn "no gcc; projects that call C will not build"; fi
+    # A checksum only shows the files weren't damaged. These checks show the compiler is real: a static Linux
+    # program, whose output follows the source it is given, and which rejects source that isn't Rattle.
+    if [ "$(head -c 4 "$RATTLE" | od -An -c | tr -d ' ')" = '177ELF' ]; then
+      ok "the compiler is a Linux executable ($(( $(stat -L -c %s "$RATTLE") / 1024 / 1024 )) MB)"
+    else
+      bad "$RATTLE is not a Linux executable (a script or a broken file), so it is not Rattle's compiler"
+    fi
+    if [ $FAILED = 0 ]; then
+      local tmp token; tmp=$(mktemp -d)
+      token="rattle-litewait-check-$RANDOM$RANDOM"
+      mkdir -p "$tmp/probe/src" "$tmp/bad/src"
+      # (An unquoted here-document: $token is filled in, and \n stays as written.)
+      cat > "$tmp/probe/src/main.rt" <<RT
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+fn main() -> io::Result<ExitCode> {
+    let text = "$token\n";
+    io::stdout().write_all(text.as_bytes())?;
+    Ok(ExitCode::SUCCESS)
+}
+RT
+      printf 'this is not a Rattle program\n' > "$tmp/bad/src/main.rt"
+      if (cd "$tmp/probe" && RATTLE_LITEWAIT_HOME=$RL_HOME RL_CRATE=probe "$SELF" build >/dev/null 2>&1 \
+          && [ "$(timeout 20 ./.rattle-litewait/probe </dev/null)" = "$token" ]); then
+        ok "built a test program, and it printed what its source says"
+      else
+        bad "the test build failed or printed the wrong thing; run 'rattle-litewait new hello && cd hello && rattle-litewait build' to see why"
+      fi
+      if (cd "$tmp/bad" && RATTLE_LITEWAIT_HOME=$RL_HOME RL_CRATE=bad "$SELF" check >/dev/null 2>&1); then
+        bad "the compiler accepted text that isn't Rattle, so it is not a genuine compiler"
+      else
+        ok "the compiler rejects text that isn't Rattle"
+      fi
+      rm -rf "$tmp"
+    fi
+  else
+    bad "no compiler at $RATTLE (unpack the bundle, or set RATTLE_LITEWAIT_HOME)"
+  fi
+  if [ $FAILED = 0 ]; then echo "All good."; else echo "Fix the FAIL lines above."; return 1; fi
+}
+
+cmd_new() {
+  local name="" kind=program word crate
+  for word; do
+    case $word in
+      --lib) kind=library ;;
+      -*) usage_error "'new' doesn't take '$word'. Try: rattle-litewait help new" ;;
+      *) [ -z "$name" ] || usage_error "usage: rattle-litewait new [--lib] NAME"; name=$word ;;
+    esac
+  done
+  [ -n "$name" ] || usage_error "usage: rattle-litewait new [--lib] NAME"
+  name=${name%/}
+  [ ! -e "$name" ] || die "$name already exists"
+
+  # A crate in crates/ is found by its folder, so that has to be a crate's name.
+  local folder parent is_local=""
+  folder=$(basename -- "$name") parent=$(basename "$(realpath -m -- "$(dirname -- "$name")")")
+  if [ "$kind" = library ] && [ "$parent" = crates ]; then
+    is_local=1
+    is_name "$folder" || usage_error "the folder of a crate in crates/ is its name, so it can have only letters, digits and _"
+    ! is_std "$folder" || usage_error "'$folder' is one of the standard library's crates, so choose another name"
+  fi
+
+  mkdir -p -- "$name/src"
+  if [ $kind = library ]; then
+    cat > "$name/src/lib.rt" <<'EOF_RT'
+#![dialect(Rust)]
+
+/// The larger of two numbers.
+pub fn larger(a: u32, b: u32) -> u32 {
+    if a > b { a } else { b }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::larger;
+
+    #[test]
+    fn picks_the_larger() {
+        assert_eq!(larger(2, 5), 5);
+        assert_eq!(larger(5, 2), 5);
+    }
+}
+EOF_RT
+    echo "Made $name/src/lib.rt."
+    if [ -n "$is_local" ]; then
+      echo "Next: add the line 'deps $folder' to the $CONF beside your src/ folder, and call $folder::larger(2, 5)"
+    else
+      echo "Next: cd $name && rattle-litewait check && rattle-litewait test"
+    fi
+  else
+    cat > "$name/src/main.rt" <<'EOF_RT'
+#![dialect(Rust)]
+
+use std::io::{self, Write};
+use std::process::ExitCode;
+
+fn main() -> io::Result<ExitCode> {
+    let text = "hello\n";
+    io::stdout().write_all(text.as_bytes())?;
+    Ok(ExitCode::SUCCESS)
+}
+EOF_RT
+    crate=$(cd -- "$name" && crate_name)
+    echo "Made $name/src/main.rt. Next: cd $name && rattle-litewait build && ./.rattle-litewait/$crate"
+  fi
+}
+
+# Checks the crate and every local one below it, and leaves their MIR in place.
+check_project() {
+  local c below
+  find_below "$CRATE"
+  below=("${BELOW[@]}")
+  mkdir -p "$BUILT"
+  for c in "${below[@]}"; do
+    faces "${C_DEPS[$c]}"
+    write_interface "$c" "$BUILT/$c" || die "check: the crate '$c' has errors"
+    step mir --crate-name "$c" --output "$BUILT/$c.rtm" "${FACES[@]}" "${C_ROOT[$c]}" || die "check: the crate '$c' has errors"
+  done
+  faces "$DIRECT"
+  if [ $KIND = library ]; then write_interface "$CRATE" "$BUILT/$CRATE" || die "check: '$CRATE' has errors"; fi
+  step mir --crate-name "$CRATE" --output "$OUT/$CRATE.rtm" "${FACES[@]}" "$ROOT" || die "check: '$CRATE' has errors"
+}
+
+cmd_check() {
+  no_arguments check "$@"
+  need_bundle; need_project
+  check_project
+  local names="${BELOW[*]}"
+  echo "check: no type or borrow errors in $CRATE${names:+ or the crates it uses ($names)} (this is not a proof)"
+}
+
+need_program() {
+  [ $KIND = program ] || die "this is a library (src/lib.rt), so there is nothing to $1. Use: rattle-litewait check, or rattle-litewait test"
+}
+
+cmd_run() {
+  local steps=()
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --max-steps) [[ ${2:-} =~ ^[0-9]+$ ]] || usage_error "'--max-steps' needs a number"
+                   steps=(--max-interpreted-steps "$2"); shift 2 ;;
+      *) usage_error "'run' doesn't take '$1': the interpreter gives a program no arguments. Use run-native for that." ;;
+    esac
+  done
+  need_bundle; need_project; need_program run
+  [ -d "$LIB/mir" ] || die "this bundle has no library MIR ($LIB/mir), so it cannot interpret. Use: rattle-litewait run-native"
+  ! uses_c || die "this project calls C, which the interpreter can't run. Use: rattle-litewait run-native"
+  check_project
+
+  local c mirs=() own=() has_program=""
+  for c in "${BELOW[@]}"; do own+=("$BUILT/$c.rtm"); done
+  own+=("$OUT/$CRATE.rtm")
+  # The bundle records the order upstream's own interpreter test passes the library's MIR in.
+  if [ -s "$LIB/mir/ORDER" ]; then
+    while read -r c; do
+      case $c in "") ;; @program) mirs+=("${own[@]}"); has_program=1 ;; *) mirs+=("$LIB/mir/$c.rtm") ;; esac
+    done < "$LIB/mir/ORDER"
+  else
+    for c in "${LIBS[@]}"; do mirs+=("$LIB/mir/$c.rtm"); done
+  fi
+  [ -n "$has_program" ] || mirs+=("${own[@]}")
+
+  local outcome=$OUT/$CRATE.outcome
+  rm -f "$outcome"
+  capped "$RATTLE" interpret --crate-name "$CRATE" --output "$outcome" "${steps[@]}" "${mirs[@]}" || die "the interpreter failed; its message is above"
+  [ -s "$outcome" ] || die "the interpreter didn't say how the program ended"
+  report_outcome "$outcome"
+}
+
+# The interpreter's step succeeds however the program ended, so this reads the outcome and gives the exit code.
+report_outcome() {
+  local first code
+  IFS= read -r first < "$1" || true
+  case $first in
+    "returned "* | "exited with status "*)
+      say "ended: $first"
+      code=${first##* }
+      [[ $code =~ ^[0-9]+$ ]] || return 0   # a value that isn't a number is no failure
+      # A status has 8 bits, and `returned` may print more digits than bash can count.
+      [ ${#code} -le 12 ] || code=${code: -12}
+      return $((10#$code & 255)) ;;
+    "aborted: UserAbort")
+      say "ended: $(cat "$1")"
+      say "the program panicked (the native build would exit with 132)"
+      return 132 ;;
+    "aborted: "*)
+      say "ended: $(cat "$1")"
+      say "the program ran out of stack or memory (the native build would exit with 133)"
+      return 133 ;;
+    "faulted: "*)
+      say "${ERED}UNDEFINED BEHAVIOUR: ${first#faulted: }$EPLAIN. The interpreter stopped there:"
+      say "$(cat "$1")"
+      say "A native build of this program could do anything at that point. (exit $UNDEFINED_BEHAVIOUR)"
+      return $UNDEFINED_BEHAVIOUR ;;
+    *)
+      say "${EYELLOW}the interpreter couldn't finish this program$EPLAIN: $(cat "$1")"
+      case $first in "ran out of steps"*) say "Give it more with: rattle-litewait run --max-steps 1000000000" ;; esac
+      say "This says nothing about the rest of the program. (exit $NOT_FINISHED)"
+      return $NOT_FINISHED ;;
+  esac
+}
+
+# Sets BUILD_ARGV to the command that builds the whole project in one step.
+build_argv() {
+  local c
+  BUILD_ARGV=("$RATTLE" build --unproved --threads "$THREADS" --crate-name "$CRATE" --output "$OUT/$CRATE"
+              --library-crates "$(join , "${LIBS[@]}")")
+  for c in "${LIBS[@]}"; do BUILD_ARGV+=("$c=$LIB/$c.rti"); done
+  BUILD_ARGV+=("$@")
+  # shellcheck disable=SC2086  # the names are split on purpose
+  for c in "${BELOW[@]}"; do BUILD_ARGV+=("$c=${C_ROOT[$c]},$(join , ${C_DEPS[$c]})"); done
+  # shellcheck disable=SC2086
+  BUILD_ARGV+=("$CRATE=$ROOT,$(join , $DIRECT)")
+}
+
+build_project() { # [-O3]
+  local base=$BUILT/$CRATE
+  find_below "$CRATE"
+  if [ "$LEVEL" = release ]; then need_code rtb; else need_code rts rtg; fi
+  if uses_c; then
+    # `rattle build` takes no C code, so this runs its steps one by one.
+    compile_below code || return
+    mkdir -p "$BUILT"
+    faces "$DIRECT"
+    write_code "$CRATE" "$ROOT" "$base" || return
+    link_program "$CRATE" "$OUT/$CRATE" "$base" || return
+  else
+    if [ "$LEVEL" = release ]; then build_argv -O3; else build_argv; fi
+    capped "${BUILD_ARGV[@]}" || return
+  fi
+  [ -x "$OUT/$CRATE" ]
+}
+
+cmd_build() {
+  case ${1:-} in --release) LEVEL=release; shift ;; esac
+  no_arguments build "$@"
+  need_bundle; need_project; need_program build
+  if ! build_project; then
+    uses_c || ! grep -rqsE 'extern +"C"' src "$CRATES_DIR" --include='*.rt' \
+      || say "If the message above says that it needs an \`--image\`: put the C code in c/, or an empty c/link.txt for libc alone."
+    die "build failed, so there is no $OUT/$CRATE"
+  fi
+  local how=""; [ $LEVEL = dev ] || how=" with -O3"
+  unproved "built $OUT/$CRATE$how"
+}
+
+cmd_run_native() {
+  local level=()
+  case ${1:-} in --release) level=(--release); shift ;; esac
+  case ${1:-} in --) shift ;; esac
+  cmd_build "${level[@]}"
+  local code=0
+  ulimit -s 8192 2>/dev/null || true
+  # The outer redirection hides only the shell's own report of a signal.
+  { "$OUT/$CRATE" "$@" 2>&3 3>&- || code=$?; } 3>&2 2>/dev/null
+  explain_exit "$code"
+  return "$code"
+}
+
+cmd_watch() {
+  no_arguments watch "$@"
+  need_bundle; need_project; need_program build
+  ! uses_c || die "'watch' can't build a project with C code. Run rattle-litewait build after each change."
+  need_code rts rtg
+  find_below "$CRATE"
+  build_argv --watch
+  say "watching the project's sources (Ctrl-C to stop); the executable is $OUT/$CRATE (UNPROVED)"
+  capped "${BUILD_ARGV[@]}"
+}
+
+# Copies a bridge into the project, as files that the user can read and change.
+cmd_add() {
+  [ $# = 1 ] || usage_error "usage: rattle-litewait add python|java"
+  local what=$1 from=$RL_HOME/libexec/bridges file
+  case $what in python|java) ;; *) usage_error "there is a bridge for python and for java, and none for '$what'" ;; esac
+  [ -d src ] || die "run this in a project's folder, the one that has src/"
+  [ -f "$from/$what/$what.rt" ] || die "this bundle has no $from/$what"
+  for file in "src/$what.rt" "c/${what}_bridge.c"; do [ ! -e "$file" ] || die "$file already exists"; done
+  mkdir -p c
+  cp -- "$from/$what/$what.rt" "src/$what.rt"
+  cp -- "$from/$what/${what}_bridge.c" "$from/bridge_worker.h" c/
+  echo "Added src/$what.rt and c/${what}_bridge.c. Now put 'mod $what;' in src/main.rt, and use it like this:"
+  if [ "$what" = python ]; then
+    echo '  python::call("statistics", "mean", "[[1, 2, 3, 4]]")     // Ok("2.5"): JSON in, JSON out'
+  else
+    echo '  java::start("java")                                      // the class path: a folder of .class files, or .jar files'
+    echo '  java::call("com.example.Text", "shout", "hello")         // a public static String shout(String)'
+  fi
+  echo "Rattle can't check code in other languages, so 'verify' refuses such a program."
+}
+
+cmd_expand() {
+  no_arguments expand "$@"
+  need_bundle; need_project
+  find_below "$CRATE"
+  compile_below || die "a crate that '$CRATE' uses has errors"
+  faces "$DIRECT"
+  step expand --crate-name "$CRATE" --output "$OUT/$CRATE.expanded" "${FACES[@]}" "$ROOT" || die "expand failed"
+  cat "$OUT/$CRATE.expanded"
+}
+
+# ---- Tests -------------------------------------------------------------------------------------------------------
+
+# test_crate CRATE: builds and runs one crate's tests, as upstream's rattle_test rule does: the crate with --tests,
+# and two programs from libexec/harness that call its tests. Returns 3 if there was no test to run.
+test_crate() {
+  local crate=$1 folder=$OUT/test.d/$1 harness=${1}_harness kind base below
+  local -A path=([plain]="" [with_io]="")
+  rm -rf "$folder"; mkdir -p "$folder"
+  base=$folder/$crate
+  find_below "$crate" with-tests
+  faces "$DIRECT"
+  LEVEL=dev EXTRA_EXPORTS=() EXTRA_OBJECTS=()
+
+  compile_below code || { say "a crate that '$crate' uses has errors, so its tests didn't run"; return 1; }
+  faces "$DIRECT"
+  if ! step test-list --crate-name "$crate" --output "$base.tests" "${FACES[@]}" "${C_ROOT[$crate]}" 2> "$folder/messages"; then
+    if grep -qx "error: \`$crate\` has no tests" "$folder/messages"; then
+      echo "$crate has no #[test] functions"
+      return 3
+    fi
+    cat "$folder/messages" >&2
+    say "'$crate' has errors, so its tests didn't run"
+    return 1
+  fi
+  cat "$folder/messages" >&2
+
+  if [ -n "$LIST_ONLY" ]; then
+    awk -v filter="$FILTER" 'index($2, filter) { found = 1; print $2 ($3 == "" ? "" : $3 == "ignored" ? "  (ignored)" : "  (should panic)") }
+                             END { exit found ? 0 : 3 }' "$base.tests" || return 3
+    return 0
+  fi
+
+  { write_interface "$crate" "$base" --tests && write_code "$crate" "${C_ROOT[$crate]}" "$base" --tests; } \
+    || { say "'$crate' didn't compile with its tests, so they didn't run"; return 1; }
+
+  # The harness names the crate, core and std.
+  faces "core std"
+  FACES+=(--interface "$base.rti" --codegen-interface "$base.rtc")
+  EXTRA_EXPORTS=("$base.rtg") EXTRA_OBJECTS=("$base.rts")
+  below=("${BELOW[@]}")
+  for kind in plain with_io; do
+    path[$kind]=$folder/$kind
+    # With no test that has io clauses, this step writes an empty file, and so there is no such program.
+    if [ $kind = with_io ]; then
+      step bodies --crate-name "$harness" --output "$folder/probe.rtb" --if-io-tests "$base.rti" "${FACES[@]}" "$LIBEXEC/harness/$kind.rt" \
+        || { say "the test program didn't compile, so no test ran"; return 1; }
+      if [ ! -s "$folder/probe.rtb" ]; then : > "$folder/$kind"; continue; fi
+      say "note: some tests have io clauses. Their 'requires io' is a claim that only a proof checks, and none was checked here."
+    fi
+    BELOW=("${below[@]}")
+    { write_code "$harness" "$LIBEXEC/harness/$kind.rt" "$folder/$kind.harness" \
+      && link_program "$harness" "$folder/$kind" "$folder/$kind.harness"; } \
+      || { say "the test program didn't build, so no test ran"; return 1; }
+  done
+
+  local color=0
+  if color_on 1; then color=1; fi
+  (ulimit -s 8192 2>/dev/null || true
+   RL_COLOR=$color bash "$LIBEXEC/run-tests.sh" "${path[plain]}" "${path[with_io]}" "$base.tests" "$TIMEOUT" "$FILTER")
+}
+
+cmd_test() {
+  FILTER="" LIST_ONLY="" TIMEOUT=60
+  local which="" all="" targets=() c status=0 code failed=0 ran=0
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --crate) is_name "${2:-}" || usage_error "'--crate' needs a crate's name"; which=$2; shift 2 ;;
+      --all) all=1; shift ;;
+      --list) LIST_ONLY=1; shift ;;
+      --timeout) [[ ${2:-} =~ ^[1-9][0-9]{0,5}$ ]] || usage_error "'--timeout' needs a number of seconds"; TIMEOUT=$2; shift 2 ;;
+      --) shift; break ;;
+      -*) usage_error "'test' doesn't take '$1'. Try: rattle-litewait help test" ;;
+      *) break ;;
+    esac
+  done
+  [ $# -le 1 ] || usage_error "'test' takes one filter. Options go before it. Try: rattle-litewait help test"
+  FILTER=${1:-}
+  [ -z "$which" ] || [ -z "$all" ] || usage_error "give either --crate or --all"
+  need_bundle; need_project; need_code rts rtg
+  need_libexec run-tests.sh; need_libexec harness/plain.rt; need_libexec harness/with_io.rt; need_libexec harness/protocol.rt
+
+  if [ -n "$all" ]; then
+    # Every folder in crates/ counts, even one that nothing uses yet.
+    if [ "$CRATES_DIR" = crates ]; then
+      for c in crates/*/src/lib.rt; do
+        [ -f "$c" ] || continue
+        c=${c#crates/}; c=${c%%/*}
+        is_name "$c" || die "crates/$c isn't a crate's name (letters, digits and _)"
+        targets+=("$c")
+      done
+    fi
+    targets+=("$CRATE")
+  elif [ -n "$which" ] && [ "$which" != "$CRATE" ]; then
+    ! is_std "$which" || die "'$which' is in the standard library. Its tests can't run here, as the test program itself uses std."
+    targets=("$which")
+  else
+    targets=("$CRATE")
+  fi
+
+  for c in "${targets[@]}"; do
+    if [ "$c" != "$CRATE" ]; then load_local "$c" "this command"; fi
+    [ ${#targets[@]} = 1 ] || echo "== $c"
+    code=0
+    test_crate "$c" || code=$?
+    case $code in 0) ran=1 ;; 3) ;; *) failed=1 ;; esac
+  done
+  if [ $failed = 1 ]; then status=1
+  elif [ $ran = 0 ]; then
+    if [ -n "$FILTER" ]; then say "no test ran: none has '$FILTER' in its name, or those are all ignored"
+    else say "no test ran"; fi
+    status=1
+  fi
+  [ -n "$LIST_ONLY" ] || say "(tests ran ${EYELLOW}UNPROVED$EPLAIN: they show what happened in these runs, and nothing about others)"
+  return $status
+}
+
+# ---- Proofs ------------------------------------------------------------------------------------------------------
+
+# The files are described in libexec/PROOFS-LAYOUT.md.
+need_proofs() {
+  local c x missing=()
+  [ -d "$PROOFS" ] || die "this bundle has no proofs ($PROOFS), so it can't verify anything. Get a bundle that has them, or use Bazel."
+  for x in checked_logic checked_linux_logic; do [ -d "$PROOFS/$x" ] || missing+=("$x/"); done
+  for x in logic.hashes logic.words linux.hashes linux.words; do [ -s "$PROOFS/$x" ] || missing+=("$x"); done
+  for c in "${STD_BELOW[@]}"; do
+    for x in contracts contracts.below contracts.layouts contracts.records theorem; do
+      [ -s "$PROOFS/lib/$c.$x" ] || missing+=("lib/$c.$x")
+    done
+  done
+  [ ${#missing[@]} = 0 ] || die "this bundle's proofs are incomplete, so it can't verify this. $PROOFS lacks: ${missing[*]}"
+}
+
+# logic_words FILE: sets LOGIC to the --logic options that the list FILE stands for. A relative path starts at the
+# proofs folder, so that a bundle can be moved.
+logic_words() {
+  local line path
+  LOGIC=()
+  while IFS= read -r line || [ -n "$line" ]; do
+    case $line in "" | "#"* | --logic) continue ;; esac
+    [[ $line =~ ^[A-Za-z0-9_]+=.+ ]] || die "$1 has a line that isn't NAME=PATH: $line"
+    path=${line#*=}
+    [[ $path == /* ]] || path=$PROOFS/$path
+    [ -d "$path" ] || die "the logic's sources are missing: $path, which $1 names"
+    LOGIC+=(--logic "${line%%=*}=$path")
+  done < "$1"
+}
+
+# proof_step STEP CRATE OUTPUT WORD...: runs a proving step. antt trusts the cache beside a step's output, so each one
+# starts with none.
+proof_step() {
+  local name=$1 crate=$2 output=$3 logic=logic checked=checked_logic
+  if [ "$name" = verdict ]; then logic=linux checked=checked_linux_logic; fi
+  logic_words "$PROOFS/$logic.words"
+  rm -rf "$output" "$output.cache" "$output.axioms"
+  say "  $name $crate"
+  step "$name" --crate-name "$crate" --output "$output" "${AXIOMS[@]}" --logic-hashes "$PROOFS/$logic.hashes" \
+    "${LOGIC[@]}" --checked-logic "$PROOFS/$checked" "${@:4}" || return
+  rm -rf "$output.cache"
+  [ -s "$output" ]
+}
+
+# antt_files OPTION FOLDER [NAME_PREFIX]: adds a crate's .antt files to ANTT, as OPTION NAME=FILE.
+antt_files() {
+  local option=$1 folder=$2 prefix=${3:-} name
+  [ -d "$folder" ] || return 0
+  while IFS= read -r -d '' name; do
+    ANTT+=("$option" "$prefix$name=$folder/$name")
+  done < <(find -L "$folder" -type f -name '*.antt' -printf '%P\0' | LC_ALL=C sort -z)
+}
+
+# spec_files OPTION DIR: specs/, lemmas/ as Lemmas/, and the proofs that give impls' members.
+spec_files() {
+  local name
+  antt_files "$1" "$2/specs"
+  antt_files "$1" "$2/lemmas" Lemmas/
+  if [ -f "$2/proofs/Impls.antt" ]; then ANTT+=("$1" "../proofs/Impls.antt=$2/proofs/Impls.antt"); fi
+  antt_files "$1" "$2/proofs/Impls" ../proofs/Impls/
+}
+
+# A review may skip proofs/ and lemmas/, so upstream's rules refuse a crate with any other file there.
+check_proofs_folder() {
+  # Upstream's proof checker refuses the line endings that Windows editors write.
+  local cr; cr=$(grep -rl --include='*.antt' $'\r' "$1/proofs" "$1/specs" "$1/lemmas" 2>/dev/null | head -1 || true)
+  [ -z "$cr" ] || die "$cr has Windows line endings, which Rattle's proof checker doesn't accept. To fix every proof file, run this in the project's folder:
+  find . -name '*.antt' -exec sed -i 's/\r\$//' {} +
+In VS Code, click CRLF in the bottom bar and choose LF."
+  local folder other
+  for folder in "$1/proofs" "$1/lemmas"; do
+    [ -d "$folder" ] || continue
+    other=$(find -L "$folder" -type f ! -name '*.antt' -print -quit)
+    [ -z "$other" ] || die "proofs/ and lemmas/ may have only .antt files, and there is $other"
+  done
+}
+
+not_verified() { die "NOT VERIFIED: the $1 step of '$2' failed, and Rattle's message is above"; }
+
+# prove CRATE KIND: contracts, theorem and typing for a library, or only the theorem for a program. As upstream has
+# it, a crate reads the contracts of the crates that it names, and all of the standard library's below it.
+prove() {
+  local crate=$1 kind=$2 dir=${C_DIR[$1]} mine=$PROVED/$1 c m contracts=() all=() depth=() modules=() std
+  find_below "$crate"
+  faces "$DIRECT"
+  std=$(join , "${STD_BELOW[@]}")
+  for c in "${STD_BELOW[@]}"; do contracts+=(--contracts "$PROOFS/lib/$c.contracts"); done
+  all=("${contracts[@]}")
+  for c in "${BELOW[@]}"; do
+    all+=(--contracts "$PROVED/$c.contracts")
+    if has "$DIRECT" "$c"; then contracts+=(--contracts "$PROVED/$c.contracts"); fi
+  done
+  AXIOMS=()
+  for m in ${C_AXIOMS[$crate]}; do AXIOMS+=(--axiom "$m"); done
+  for m in ${C_UNPROVED[$crate]}; do modules+=(--unproved-module "$m"); done
+  [ -z "${C_DEPTH[$crate]}" ] || depth=(--max-type-depth "${C_DEPTH[$crate]}")
+
+  if [ "$kind" = program ]; then
+    ANTT=(); antt_files --antt "$dir/proofs"; spec_files --spec "$dir"
+    proof_step theorem "$crate" "$mine.theorem" "${depth[@]}" "${FACES[@]}" "${contracts[@]}" "${modules[@]}" "${ANTT[@]}" \
+      --untracked "${C_ROOT[$crate]}" || not_verified theorem "$crate"
+    return 0
+  fi
+
+  ANTT=(); spec_files --antt "$dir"
+  proof_step contracts "$crate" "$mine.contracts" --library-crates "$std" "${depth[@]}" "${FACES[@]}" "${contracts[@]}" "${ANTT[@]}" \
+    --untracked "${C_ROOT[$crate]}" || not_verified contracts "$crate"
+  ANTT=(); antt_files --antt "$dir/proofs"
+  proof_step theorem "$crate" "$mine.untyped" "${depth[@]}" "${FACES[@]}" "${contracts[@]}" --contracts "$mine.contracts" \
+    "${modules[@]}" "${ANTT[@]}" --untracked "${C_ROOT[$crate]}" || not_verified theorem "$crate"
+  proof_step typing "$crate" "$mine.theorem" "${all[@]}" --contracts "$mine.contracts" "$mine.untyped" || not_verified typing "$crate"
+  rm -f "$mine.untyped"
+}
+
+# Every crate above one that lists an axiom has to list it too.
+check_axioms() {
+  local c m
+  for c in "${BELOW[@]}"; do for m in ${C_AXIOMS[$c]}; do
+    has "${C_AXIOMS[$CRATE]}" "$m" || die "the crate '$c' uses the axiom $m, so $CONF here has to say 'axiom $m' too"
+  done; done
+}
+
+# whole_program: a library's own steps take some things on trust, such as what an `extern` block claims about C. Upstream's
+# threat model says to rely on a library's contracts only from a verified program. So this gets a verdict on an empty program that
+# has the whole library, not sliced to what the program uses.
+whole_program() {
+  local whole=rattle_litewait_whole c deps theorems=()
+  [ "$CRATE" != $whole ] && [ -z "${C_DIR[$whole]+x}" ] || die "'$whole' is a name that verify needs, so rename that crate"
+  find_below "$CRATE"
+  faces "${C_DEPS[$CRATE]}"
+  mkdir -p "$BUILT" "$PROVED/$whole/src"
+  write_interface "$CRATE" "$BUILT/$CRATE" || not_verified interface "$CRATE"
+  printf 'fn main() -> u8 {\n    0\n}\n' > "$PROVED/$whole/src/main.rt"
+  C_DIR[$whole]=$PROVED/$whole C_ROOT[$whole]=$PROVED/$whole/src/main.rt
+  C_TEST_DEPS[$whole]="" C_AXIOMS[$whole]=${C_AXIOMS[$CRATE]} C_UNPROVED[$whole]="" C_DEPTH[$whole]=""
+  # A program that uses std brings an allocator. A library that has its own needs one that doesn't, or there would be two.
+  # Any verdict will do, as each covers all of the library.
+  for deps in "${C_DEPS[$CRATE]} $CRATE" "core $CRATE"; do
+    C_DEPS[$whole]=$deps theorems=()
+    prove $whole program
+    find_below $whole
+    for c in "${STD_BELOW[@]}"; do theorems+=("$PROOFS/lib/$c.theorem"); done
+    for c in "${BELOW[@]}" $whole; do theorems+=("$PROVED/$c.theorem"); done
+    if proof_step verdict $whole "$PROVED/$whole.verified" "${theorems[@]}" 2> "$PROVED/$whole.messages"; then return 0; fi
+    grep -q 'both define `global::extern-' "$PROVED/$whole.messages" || break
+  done
+  cat "$PROVED/$whole.messages" >&2
+  die "NOT VERIFIED: each part of '$CRATE' passed by itself, but not a whole program that has it. Rattle's message is above. If it names a foreign function, the library calls code in another language, which no proof covers"
+}
+
+cmd_verify() {
+  no_arguments verify "$@"
+  need_bundle; need_project
+  PROVED=$OUT/proof.d
+  local c below theorems=() verified=$OUT/$CRATE.verified partly=""
+  # Nothing that an earlier run left can pass for this one's.
+  rm -rf "$PROVED" "$verified" "$verified.axioms" "$verified.cache"
+  ! uses_c || die "this project has C code in c/, which no proof covers, so it can't be verified here"
+  find_below "$CRATE"
+  need_proofs
+  check_axioms
+  below=("${BELOW[@]}")
+  for c in "${below[@]}" "$CRATE"; do
+    check_proofs_folder "${C_DIR[$c]}"
+    [ -z "${C_UNPROVED[$c]}" ] || partly+=" $c: ${C_UNPROVED[$c]};"
+  done
+
+  mkdir -p "$PROVED"
+  compile_below || die "NOT VERIFIED: a crate that '$CRATE' uses has errors"
+  say "verifying $CRATE. A small program takes about 1 GB of memory, and a large one more."
+  for c in "${below[@]}"; do prove "$c" library; done
+  prove "$CRATE" "$KIND"
+  [ -z "$partly" ] || echo "Left unproved, as $CONF says:$partly"
+
+  if [ $KIND = library ]; then
+    [ -s "$PROVED/$CRATE.theorem" ] || not_verified typing "$CRATE"
+    [ -n "$partly" ] || whole_program
+    if [ -n "$partly" ]; then echo "${YELLOW}PARTLY PROVED$PLAIN library $CRATE: apart from those modules, and not as part of a whole program, so don't rely on its contracts"
+    else echo "${GREEN}PROVED$PLAIN library $CRATE: its contracts, theorem and types were checked, and a whole program that has it got a verdict"; fi
+    if [ -n "${C_AXIOMS[$CRATE]}" ]; then echo "It holds only if these axioms do: ${C_AXIOMS[$CRATE]}"; else echo "Axioms: none"; fi
+  else
+    find_below "$CRATE"
+    for c in "${STD_BELOW[@]}"; do theorems+=("$PROOFS/lib/$c.theorem"); done
+    for c in "${below[@]}" "$CRATE"; do theorems+=("$PROVED/$c.theorem"); done
+    proof_step verdict "$CRATE" "$verified" "${theorems[@]}" || { rm -f "$verified"; not_verified verdict "$CRATE"; }
+    chmod +x "$verified"
+    [ -f "$verified" ] && [ -x "$verified" ] || not_verified verdict "$CRATE"
+    echo "${GREEN}VERIFIED$PLAIN $verified"
+    if [ -s "$verified.axioms" ]; then echo "Axioms ($verified.axioms):"; sed 's/^/  /' "$verified.axioms"; else echo "Axioms: none"; fi
+  fi
+  echo "The standard library's proofs came checked in the bundle, so this trusts whoever made it. #[test] functions aren't covered."
+}
+
+# ---- Help --------------------------------------------------------------------------------------------------------
+
+usage() {
+  cat <<'EOF_HELP'
+rattle-litewait: Anthropic's Rattle on an ordinary PC (unofficial)
+
+usage: rattle-litewait COMMAND [OPTIONS]      rattle-litewait help COMMAND
+
+  doctor                       check this PC and the bundle
+  new [--lib] NAME             make a hello project, or a library, in ./NAME
+  check                        type and borrow errors
+  run                          safe run in the interpreter (finds overflow and other undefined behaviour)
+  build [--release]            native executable, UNPROVED
+  run-native [--release] [--] [ARGS]
+                               build, then run the executable
+  test [FILTER]                run #[test] functions
+  verify                       check proofs, and write a verified executable (needs a bundle with proofs)
+  export                       make a proved library usable from Python, Node, Java, Rust, Go and C
+  doubt                        change the code on purpose, to see if the proof is too weak to notice
+  report                       a page that says in plain English what was proved, and what wasn't
+  watch                        rebuild on every save
+  expand                       show what the macros wrote
+  add python|java              let this project call Python or Java libraries (UNPROVED)
+  mcp                          let an AI agent write, run and prove Rattle (a server for MCP)
+  lsp, diagnose                for editors, and for scripts: errors and failed goals as JSON
+
+Run the project commands inside a folder that has src/main.rt or src/lib.rt. Outputs go in .rattle-litewait/.
+More: rattle-litewait help config (local crates), help settings (environment variables), help exit-codes, --version
+EOF_HELP
+}
+
+help_for() {
+  case $1 in
+    doctor) cat <<'EOF_HELP'
+usage: rattle-litewait doctor
+
+Checks the CPU, memory, disk and the bundle's files. Then it builds and runs a small program, and makes sure
+that the compiler refuses text that isn't Rattle.
+EOF_HELP
+      ;;
+    new) cat <<'EOF_HELP'
+usage: rattle-litewait new [--lib] NAME
+
+Makes NAME/src/main.rt, a program that prints hello. With --lib it makes NAME/src/lib.rt, a library with a test.
+For a crate that your program can use, run `rattle-litewait new --lib crates/NAME` in the program's folder, and add
+the line `deps NAME` to its rattle-litewait.conf. See: rattle-litewait help config
+EOF_HELP
+      ;;
+    check) cat <<'EOF_HELP'
+usage: rattle-litewait check
+
+Finds type and borrow errors in the crate and in the local crates that it uses. It checks no proof.
+EOF_HELP
+      ;;
+    run) cat <<'EOF_HELP'
+usage: rattle-litewait run [--max-steps N]
+
+Runs the program in Rattle's interpreter, which stops at undefined behaviour and names it. The program gets no
+arguments and an empty input. The default limit is 100000000 steps. It is much slower than run-native.
+The exit code is the program's, or one of those in: rattle-litewait help exit-codes
+EOF_HELP
+      ;;
+    build) cat <<'EOF_HELP'
+usage: rattle-litewait build [--release]
+
+Writes the executable .rattle-litewait/CRATE. No proof is checked, so it is UNPROVED: even safe code can corrupt memory.
+--release optimizes it (-O3). That takes longer.
+
+If the project has a c/ folder, its .c files are compiled with gcc and linked in. A program that calls only
+libc needs an empty c/link.txt.
+EOF_HELP
+      ;;
+    run-native) cat <<'EOF_HELP'
+usage: rattle-litewait run-native [--release] [--] [ARGS]
+
+Builds, then runs the executable with ARGS. Put -- before them if the first one is --release, --help or -h.
+The exit code is the program's. 132 is a panic, and 133 means that it ran out of stack or memory.
+EOF_HELP
+      ;;
+    test) cat <<'EOF_HELP'
+usage: rattle-litewait test [--crate NAME | --all] [--list] [--timeout SECONDS] [FILTER]
+
+Runs the #[test] functions of the crate in this folder, each in a process of its own. FILTER keeps the tests whose
+name has that text.
+
+  --crate NAME       test the local crate crates/NAME instead
+  --all              test every crate in crates/, and this one
+  --list             list the tests, and don't run them
+  --timeout SECONDS  how long one test may take (default: 60)
+
+A test passes if it returns, and not with an Err or a number other than 0. With #[should_panic] it has to panic,
+and with (expected = "text") its message has to have that text. #[ignore] skips it, and the report says so.
+In plain Rattle a panic has no message, so `expected` can't match there; it can in #![dialect(Rust)].
+The exit code is 0 only if at least one test ran and every one passed.
+
+These tests run UNPROVED. A test with `io` clauses runs too, but nothing checks its `requires io`.
+Tests of the standard library's own crates can't run this way.
+EOF_HELP
+      ;;
+    verify) cat <<'EOF_HELP'
+usage: rattle-litewait verify
+
+Checks the proofs of the crate and of the local crates that it uses, as upstream's Bazel rules do. For a program it
+then gets a verdict and writes the executable .rattle-litewait/CRATE.verified. It prints VERIFIED only if that step
+passed, and lists the axioms used. For a library it prints PROVED.
+
+Specs go in specs/ and lemmas/, and proofs in proofs/, beside src/. They name the crate, as in Rattle.my_app.specs,
+so set its name in rattle-litewait.conf if that isn't the folder's. If Rattle lists goals that proofs/ doesn't answer,
+first try a proofs/Lib.antt with this one line, which tries a tactic on each:
+
+  pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+The bundle has to have a proofs/ folder with the standard library's checked proofs, and then this trusts whoever
+made the bundle for those. C code can't be verified here.
+EOF_HELP
+      ;;
+    watch) cat <<'EOF_HELP'
+usage: rattle-litewait watch
+
+Builds again on every save, until Ctrl-C. The executable is .rattle-litewait/CRATE, and it is UNPROVED.
+EOF_HELP
+      ;;
+    add) cat <<'EOF_HELP'
+usage: rattle-litewait add python|java
+
+Lets this project call libraries written in Python or Java. It copies a small bridge into src/ and c/, and building then
+needs gcc. The PC that runs the program needs Python's shared library (Ubuntu: libpython3-dev) or Java 9 or newer.
+
+  python::call(MODULE, FUNCTION, ARGUMENTS)   ARGUMENTS and the result are JSON
+  java::call(CLASS, METHOD, TEXT)             a public static method that takes a String and returns one
+
+Both give Err with the exception's text if the call fails. Such a program is UNPROVED: `verify` and `run` refuse it.
+EOF_HELP
+      ;;
+    expand) cat <<'EOF_HELP'
+usage: rattle-litewait expand
+
+Prints what the crate's macros write, for a reader. It isn't source that compiles.
+EOF_HELP
+      ;;
+    config | rattle-litewait.conf) cat <<'EOF_HELP'
+rattle-litewait.conf: the settings of one crate, in the folder that has its src/. It is optional.
+
+  my_app/
+    src/main.rt
+    rattle-litewait.conf             deps geometry
+    crates/geometry/src/lib.rt
+    crates/geometry/rattle-litewait.conf
+
+Each line is a setting and its values, with spaces between them. A line that starts with # is a comment. Anything else
+is an error, and nothing in the file is ever run.
+
+  deps NAME...       crates that this one uses: a folder in crates/, or alloc, heap, os, access or global.
+                     core and std are always there
+  test-deps NAME...  crates that only its tests use
+  no-std             don't use std
+  name NAME          this crate's name (default: the folder's). A crate in crates/ always has its folder's name
+
+  Only `verify` reads these:
+  axiom NAME...      axioms that its proofs may use, such as Prim.Axiom.lem
+  unproved MODULE... modules that its theorem leaves out, such as io-error
+  type-depth N       prove it for types that nest at least N deep (upstream's needs_type_depth)
+
+A setting other than name, no-std and type-depth can have several lines.
+EOF_HELP
+      ;;
+    settings) cat <<'EOF_HELP'
+Environment variables:
+  RATTLE_LITEWAIT_HOME   the bundle's folder (default: the folder above this script)
+  RL_THREADS         compiler threads (default: 2; fewer use less memory)
+  RL_MEMORY_MAX      memory cap for each compiler run, like 5G (default: 75% of RAM; "off" for none).
+                     It needs systemd-run
+  RL_CRATE           the crate's name (default: from rattle-litewait.conf, or the folder's name made safe)
+  NO_COLOR           if set, print no colours
+EOF_HELP
+      ;;
+    exit-codes) cat <<'EOF_HELP'
+Exit codes:
+  0     it worked
+  1     errors in the source, a failed test, a failed proof, or a problem with the bundle
+  2     a wrong command line or rattle-litewait.conf
+run and run-native give the program's own exit code, and also:
+  132   the program panicked
+  133   it ran out of stack or memory
+  70    run only: undefined behaviour
+  71    run only: the interpreter couldn't finish, for example because it ran out of steps
+EOF_HELP
+      ;;
+    "" | help) usage ;;
+    *)
+      if [[ $1 =~ ^[a-z][a-z-]*$ ]] && [ -x "$LIBEXEC/commands/$1" ]; then
+        export RATTLE_LITEWAIT=$SELF RATTLE_LITEWAIT_HOME=$RL_HOME RATTLE_LITEWAIT_LIBEXEC=$LIBEXEC
+        exec "$LIBEXEC/commands/$1" --help
+      fi
+      usage_error "there is no help on '$1'. Try: rattle-litewait help" ;;
+  esac
+}
+
+show_version() {
+  echo "rattle-litewait $VERSION"
+  local commit=""
+  if [ -f "$RL_HOME/manifest.json" ]; then
+    commit=$(sed -nE 's/.*"upstream_commit": *"([0-9a-f]+)".*/\1/p' "$RL_HOME/manifest.json" | head -1)
+  fi
+  if [ -x "$RATTLE" ]; then echo "compiler: $RATTLE (upstream commit ${commit:-not recorded in this bundle})"
+  else echo "compiler: none at $RATTLE"; fi
+}
+
+command=${1:-}
+[ $# = 0 ] || shift
+case $command in
+  doctor | new | check | run | build | run-native | test | verify | watch | expand | add)
+    case ${1:-} in -h | --help) help_for "$command"; exit 0 ;; esac ;;
+esac
+case $command in
+  doctor)     cmd_doctor "$@" ;;
+  new)        cmd_new "$@" ;;
+  check)      cmd_check "$@" ;;
+  run)        cmd_run "$@" ;;
+  build)      cmd_build "$@" ;;
+  run-native) cmd_run_native "$@" ;;
+  test)       cmd_test "$@" ;;
+  verify)     cmd_verify "$@" ;;
+  watch)      cmd_watch "$@" ;;
+  expand)     cmd_expand "$@" ;;
+  add)        cmd_add "$@" ;;
+  "" | -h | --help | help) help_for "${1:-}" ;;
+  -V | --version | version) show_version ;;
+  *)
+    # Every other command is a program of its own, libexec/commands/NAME, which answers --help itself.
+    if [[ $command =~ ^[a-z][a-z-]*$ ]] && [ -x "$LIBEXEC/commands/$command" ]; then
+      export RATTLE_LITEWAIT=$SELF RATTLE_LITEWAIT_HOME=$RL_HOME RATTLE_LITEWAIT_LIBEXEC=$LIBEXEC
+      exec "$LIBEXEC/commands/$command" "$@"
+    fi
+    usage_error "unknown command '$command'. Try: rattle-litewait help" ;;
+esac

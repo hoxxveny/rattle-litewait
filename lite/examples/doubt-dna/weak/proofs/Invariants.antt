@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget, length, ◌+◌, ◌≤◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.dna.crate.given use count_gc-given
+
+abbrev pub count_gc {𝓁} : count_gc-given {𝓁, _}
+count_gc = record {
+  loop-base = λ now. now.count + length now.base-iterator ≤ length now.bases.now;
+}

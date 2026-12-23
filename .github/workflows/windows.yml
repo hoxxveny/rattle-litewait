@@ -1,0 +1,55 @@
+# Tries Rattle Litewait on real Windows, in WSL2, with the 4 GB of memory that an 8 GB laptop gives it.
+# It takes the bundle that skill/rattle-litewait/release.json pins, from the release or, before there is one, from the branch bundle-parts.
+name: Windows (WSL2)
+on:
+  workflow_dispatch:
+    inputs:
+      suites:
+        description: "This repository's suites to run too, such as: real mcp export (all of them take 25 minutes)"
+        default: ""
+  push:
+    branches: [windows-test]
+permissions:
+  contents: read
+jobs:
+  wsl2:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    env:
+      WSL_UTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the bundle, in a Windows user's Downloads folder
+        shell: bash
+        run: |
+          set -euo pipefail
+          downloads="/c/Users/My Name/Downloads"; mkdir -p "$downloads"
+          url=$(python -c "import json; print(json.load(open('skill/rattle-litewait/release.json'))['proofs']['url'])")
+          file="$downloads/$(basename "$url")"
+          if ! curl -fsSL -o "$file" "$url"; then
+            echo "No release yet, so this takes the branch bundle-parts"
+            git fetch --depth 1 origin bundle-parts
+            for part in $(git ls-tree --name-only FETCH_HEAD proofs/ | sort); do git cat-file blob "FETCH_HEAD:$part"; done > "$file"
+          fi
+          git -c core.autocrlf=true clone -q . "$downloads/rattle-litewait"   # as Git for Windows does by default
+          ls -la "$downloads"
+      - name: Install Ubuntu, as the README says
+        shell: pwsh
+        run: |
+          Set-Content "$env:USERPROFILE\.wslconfig" "[wsl2]`nmemory=4GB`nswap=4GB"
+          cmd /c ver
+          wsl --version
+          wsl --install -d Ubuntu-24.04 --no-launch
+          wsl -d Ubuntu-24.04 -u root -- useradd -m -s /bin/bash you
+          if ($LASTEXITCODE) { wsl --status; wsl --list --verbose; exit 1 }
+          wsl --list --verbose
+      - name: What a developer has, gcc among it
+        shell: pwsh
+        run: wsl -d Ubuntu-24.04 -u root -- bash -c "apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc g++ xz-utils python3 curl git nodejs >/dev/null 2>&1; gcc --version | head -1"
+      - name: Use it
+        shell: pwsh
+        run: |
+          $d = "/mnt/c/Users/My Name/Downloads"
+          $b = "$d/rattle-litewait-with-proofs-3237c1496bb7-x86_64-linux.tar.xz"
+          $suites = "${{ inputs.suites }}".Split(" ", [StringSplitOptions]::RemoveEmptyEntries)
+          wsl -d Ubuntu-24.04 -u you --cd "~" -- bash "$d/rattle-litewait/skill/tests/test_wsl.sh" "$b" "$d/rattle-litewait" @suites

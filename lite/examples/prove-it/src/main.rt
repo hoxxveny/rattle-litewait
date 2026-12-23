@@ -1,0 +1,12 @@
+// Plain Rattle: every claim here is proved before you get an executable.
+
+#[total]
+pub fn double(x: u8) -> u16
+    ensures { result ≡ x + x }
+{
+    x as u16 + x as u16
+}
+
+fn main() -> u8 {
+    if double(21) == 42 { 0 } else { 1 }
+}

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# rattle-litewait mcp: starts libexec/py/rattle_mcp.py, which describes itself with --help.
+set -euo pipefail
+here=$(cd "$(dirname "$(readlink -f "$0")")" && pwd)
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null; then
+  echo "rattle-litewait mcp: needs Python 3.9 or newer (Ubuntu: sudo apt install python3)" >&2
+  exit 1
+fi
+# -I: a project's own files, or PYTHONPATH, can't stand in for a module. -B: nothing is written into the bundle.
+exec python3 -I -B -c 'import runpy, sys; sys.path.insert(0, sys.argv.pop(1)); runpy.run_module(sys.argv.pop(1), run_name="__main__", alter_sys=True)' \
+  "$here/../py" rattle_mcp "$@"

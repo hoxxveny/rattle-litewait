@@ -1,0 +1,23 @@
+#![dialect(Rust)]
+
+//! Calls this package's C, libc, and a crate that calls C of its own.
+
+use std::ffi::c_int;
+
+// The compiler can't check these against the C: each has to match the function in c/helpers.c, or libc's.
+unsafe extern "C" {
+    safe fn add_scaled(a: c_int, b: c_int, scale: c_int) -> i64;
+    safe fn fill_squares(numbers: &mut [u32]) -> u64;
+    safe fn getpid() -> c_int;
+}
+
+fn main() {
+    println!("add_scaled(2, 3, -10) = {}", add_scaled(2, 3, -10));
+
+    let mut squares = [0u32; 5];
+    let total = fill_squares(&mut squares);
+    println!("fill_squares gave {:?}, total {}", squares, total);
+
+    println!("adler32(\"Wikipedia\") = {}", checksum::adler32("Wikipedia"));
+    println!("getpid() is positive: {}", getpid() > 0);
+}

@@ -1,0 +1,23 @@
+#![dialect(Rust)]
+
+//! Calls a Java class of ours, which uses Java's own library.
+
+mod java;
+
+fn show(what: &str, result: Result<String, String>) {
+    match result {
+        Ok(text) => println!("{}: {}", what, text),
+        Err(error) => println!("{} failed: {}", what, error),
+    }
+}
+
+fn main() {
+    match java::start("java") {
+        Ok(()) => {}
+        Err(error) => println!("{}", error),
+    }
+    show("shout", java::call("com.example.Text", "shout", "héllo 🎉"));
+    show("factorial of 30", java::call("com.example.Text", "factorial", "30"));
+    show("factorial of x", java::call("com.example.Text", "factorial", "x"));
+    show("a class that isn't there", java::call("com.example.Missing", "shout", ""));
+}

@@ -1,0 +1,18 @@
+//! The length of February in the Gregorian calendar.
+
+/// How many days February has in a year.
+#[total]
+pub fn february(year: u32) -> u8
+    ensures { result ≡ specs.february year }
+{
+    let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    if is_leap { 29 } else { 28 }
+}
+
+/// The program's exit status is the length of February 2028.
+#[total]
+fn main() -> u8
+    ensures { result ≡ 29 }
+{
+    february(2028)
+}

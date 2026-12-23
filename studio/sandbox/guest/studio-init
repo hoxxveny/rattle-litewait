@@ -1,0 +1,50 @@
+#!/bin/bash
+# PID 1 inside a Rattle Studio microVM. Installed in the toolchain image as /sbin/studio-init.
+#
+# The root filesystem (the toolchain image) is read-only. /dev/vdb is this job's disk, which the worker built
+# from the job folder. This script:
+#   1. mounts the job disk at /job and reads the secret exit nonce, which only root can read;
+#   2. puts a throwaway writable layer over the read-only Bazel disk cache, so the job reuses the operator's
+#      pre-checked standard library but can never change what another job sees;
+#   3. runs /job/run.sh as the unprivileged user 1000, with no new privileges;
+#   4. prints the exit status with the nonce on the serial console and powers off.
+# The VM has no network interface.
+
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev 2>/dev/null
+mkdir -p /dev/pts /dev/shm
+mount -t devpts devpts /dev/pts
+mount -t tmpfs -o mode=1777,size=512m tmpfs /dev/shm
+mount -t tmpfs -o mode=1777,size=2g tmpfs /tmp
+hostname rattle-job
+
+if ! mount -o nosuid,nodev /dev/vdb /job; then
+  echo "studio-init: could not mount the job disk"
+  reboot -f
+fi
+EXIT_NONCE=$(cat /job/.exit-nonce 2>/dev/null)
+rm -f /job/.exit-nonce
+
+mkdir -p /job/.cache/upper /job/.cache/work
+if [ -d /opt/rattle/cache ]; then
+  mount -t overlay overlay \
+    -o lowerdir=/opt/rattle/cache,upperdir=/job/.cache/upper,workdir=/job/.cache/work /opt/rattle/cache
+fi
+chown -R 1000:1000 /job
+
+ulimit -c 0
+ulimit -n 4096
+code=0
+setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs --inh-caps=-all --bounding-set=-all -- \
+  env -i PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 TOOLCHAIN=/opt/rattle JOB=/job \
+      STAGE_NONCE="$(cat /job/.stage-nonce 2>/dev/null)" CRATE="$(cat /job/.crate 2>/dev/null)" \
+  /bin/bash /job/run.sh </dev/null 2>&1 || code=$?
+
+sync
+echo "::studio-exit-${EXIT_NONCE}:: ${code}"
+umount /opt/rattle/cache 2>/dev/null
+umount /job 2>/dev/null
+sync
+reboot -f

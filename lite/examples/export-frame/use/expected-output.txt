@@ -1,0 +1,7 @@
+PROVED
+a5020003070809a2
+Alarm [7, 8, 9] 8
+refused: TooShort
+refused: WrongStart
+refused: TooShort
+refused: WrongCheck

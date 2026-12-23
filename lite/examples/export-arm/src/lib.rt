@@ -1,0 +1,69 @@
+//! Keeps a robot's joint inside its limits. Positions are whole encoder counts.
+
+#[derive(Drop, Clone, Copy)]
+pub struct Limits {
+    pub low: u32,
+    pub high: u32,
+    /// The most that the joint may move in one tick.
+    pub max_step: u32,
+}
+
+/// The joint's next position on its way to `target`.
+///
+/// It has a precondition, so other languages can't call it: see `next_position`.
+#[total]
+pub fn step(limits: Limits, now: u32, target: u32) -> u32
+    requires { (limits.low ≤ now) × (now ≤ limits.high) }
+    ensures inside { (limits.low ≤ result) × (result ≤ limits.high) }
+    ensures slow { (result ≤ now + limits.max_step) × (now ≤ result + limits.max_step) }
+{
+    let goal = if target < limits.low {
+        limits.low
+    } else if target > limits.high {
+        limits.high
+    } else {
+        target
+    };
+    if goal >= now {
+        if goal - now <= limits.max_step { goal } else { now + limits.max_step }
+    } else {
+        if now - goal <= limits.max_step { goal } else { now - limits.max_step }
+    }
+}
+
+/// The joint's next position on its way to `target`, or None if it is outside its limits now.
+//@ export
+#[total]
+pub fn next_position(limits: Limits, now: u32, target: u32) -> Option<u32>
+    ensures inside { elim result [ Some it ↦ (limits.low ≤ it) × (it ≤ limits.high) | None ↦ ⊤ ] }
+    ensures slow { elim result [ Some it ↦ (it ≤ now + limits.max_step) × (now ≤ it + limits.max_step) | None ↦ ⊤ ] }
+    ensures refuses { elim result [ Some _ ↦ (limits.low ≤ now) × (now ≤ limits.high) | None ↦ (now < limits.low) ⊎ (limits.high < now) ] }
+{
+    if limits.low <= now && now <= limits.high { Some(step(limits, now, target)) } else { None }
+}
+
+/// Whether all of a joint's readings were inside its limits.
+//@ export
+#[total]
+pub fn all_inside(limits: Limits, readings: &[u32]) -> bool {
+    for &reading in readings {
+        if reading < limits.low || reading > limits.high {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{next_position, Limits};
+
+    #[test]
+    fn moves_slowly_and_stops_at_the_limit() {
+        let limits = Limits { low: 100, high: 900, max_step: 50 };
+        assert_eq!(next_position(limits, 500, 520), Some(520));
+        assert_eq!(next_position(limits, 500, 5000), Some(550));
+        assert_eq!(next_position(limits, 890, 5000), Some(900));
+        assert_eq!(next_position(limits, 99, 500), None);
+    }
+}

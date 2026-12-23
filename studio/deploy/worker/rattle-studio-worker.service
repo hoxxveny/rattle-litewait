@@ -1,0 +1,19 @@
+[Unit]
+Description=Rattle Studio compile worker (runs each job in a Firecracker microVM)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# Root is needed to start the jailer, which then drops each VM to an unprivileged user inside a chroot,
+# cgroup and seccomp filter. No user code runs on the host itself.
+User=root
+EnvironmentFile=/etc/rattle-studio/worker.env
+WorkingDirectory=/opt/rattle-studio/app/backend
+ExecStart=/opt/rattle-studio/venv/bin/python -m studio.worker
+Restart=always
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

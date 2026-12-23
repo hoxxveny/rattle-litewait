@@ -1,0 +1,95 @@
+# The control plane: website, API, database, queue, object storage and HTTPS.
+# Compile workers do NOT run here: they need KVM hosts (see deploy/worker/install-worker.sh).
+#
+#   cp deploy/.env.example deploy/.env   # then edit it
+#   docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
+
+name: rattle-studio
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: studio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/.env}
+      POSTGRES_DB: studio
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U studio"]
+      interval: 5s
+      retries: 20
+    # Workers on other hosts connect here: expose it only on a private network or through a VPN/tunnel.
+    ports: ["${PRIVATE_BIND:-127.0.0.1}:5432:5432"]
+
+  redis:
+    image: redis:7
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD}"]
+    volumes: [redis:/data]
+    ports: ["${PRIVATE_BIND:-127.0.0.1}:6379:6379"]
+
+  minio:
+    image: minio/minio:latest
+    restart: unless-stopped
+    command: ["server", "/data"]
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:?set S3_SECRET_KEY}
+    volumes: [minio:/data]
+    ports: ["${PRIVATE_BIND:-127.0.0.1}:9000:9000"]
+
+  api:
+    build: ../backend
+    restart: unless-stopped
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+      minio: { condition: service_started }
+    environment:
+      STUDIO_ENVIRONMENT: production
+      STUDIO_DATABASE_URL: postgresql+psycopg://studio:${POSTGRES_PASSWORD}@postgres:5432/studio
+      STUDIO_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
+      STUDIO_STORAGE_BACKEND: s3
+      STUDIO_S3_ENDPOINT_URL: http://minio:9000
+      STUDIO_S3_BUCKET: rattle-studio
+      STUDIO_S3_ACCESS_KEY: ${S3_ACCESS_KEY}
+      STUDIO_S3_SECRET_KEY: ${S3_SECRET_KEY}
+      STUDIO_PUBLIC_BASE_URL: https://${STUDIO_DOMAIN}
+      STUDIO_COOKIE_SECURE: "true"
+      STUDIO_TRUST_PROXY_HEADERS: "true"
+      STUDIO_REGISTRATION_MODE: ${REGISTRATION_MODE:-open}
+      STUDIO_SMTP_HOST: ${SMTP_HOST:-}
+      STUDIO_SMTP_PORT: ${SMTP_PORT:-587}
+      STUDIO_SMTP_USER: ${SMTP_USER:-}
+      STUDIO_SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      STUDIO_SMTP_FROM: ${SMTP_FROM:-Rattle Studio <no-reply@localhost>}
+      STUDIO_COST_PER_VCPU_HOUR: ${COST_PER_VCPU_HOUR:-0.04}
+      STUDIO_MAX_BUILDS_PER_USER_PER_DAY: ${MAX_BUILDS_PER_USER_PER_DAY:-200}
+      STUDIO_MAX_CONCURRENT_BUILDS_PER_USER: ${MAX_CONCURRENT_BUILDS_PER_USER:-2}
+
+  web:
+    build:
+      context: ../web
+      args: { STUDIO_API_URL: "http://api:8000" }
+    restart: unless-stopped
+    depends_on: [api]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [web, api]
+    ports: ["80:80", "443:443"]
+    environment:
+      STUDIO_DOMAIN: ${STUDIO_DOMAIN:?set STUDIO_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  postgres: {}
+  redis: {}
+  minio: {}
+  caddy_data: {}
+  caddy_config: {}

@@ -1,0 +1,84 @@
+{
+ "requires": {
+  "prefix": "requires",
+  "body": [
+   "requires { ${1:proposition} }"
+  ],
+  "description": "a precondition each verified caller must prove (AnTT)"
+ },
+ "ensures": {
+  "prefix": "ensures",
+  "body": [
+   "ensures { ${1:result ≡ ?} }"
+  ],
+  "description": "a postcondition that holds if the function returns (AnTT)"
+ },
+ "prove!": {
+  "prefix": "prove!",
+  "body": [
+   "prove! { ${1:fact} };"
+  ],
+  "description": "state a fact once for later goals (known.prove)"
+ },
+ "ghost field": {
+  "prefix": "ghost field",
+  "body": [
+   "ghost ${1:name}: { ${2:proposition} },"
+  ],
+  "description": "an invariant field that exists only in proofs"
+ },
+ "#[total]": {
+  "prefix": "#[total]",
+  "body": [
+   "#[total]"
+  ],
+  "description": "doesn't panic, and terminates if no thread is starved"
+ },
+ "#[never_panics]": {
+  "prefix": "#[never_panics]",
+  "body": [
+   "#[never_panics]"
+  ],
+  "description": "the function doesn't panic"
+ },
+ "#[unconfined]": {
+  "prefix": "#[unconfined]",
+  "body": [
+   "#[unconfined]"
+  ],
+  "description": "may exit and do any IO, such as println!"
+ },
+ "#[partial]": {
+  "prefix": "#[partial]",
+  "body": [
+   "#[partial]"
+  ],
+  "description": "opts a function out of #![total]"
+ },
+ "#![dialect(Rust)]": {
+  "prefix": "#![dialect(Rust)]",
+  "body": [
+   "#![dialect(Rust)]"
+  ],
+  "description": "the Rust dialect: memory-safety proofs without contracts"
+ },
+ "#[derive(Drop)]": {
+  "prefix": "#[derive(Drop)]",
+  "body": [
+   "#[derive(Drop)]"
+  ],
+  "description": "make a type affine (types are linear by default)"
+ },
+ "proved function": {
+  "prefix": "fnproved",
+  "body": [
+   "#[total]",
+   "pub fn ${1:name}(${2:x: u8}) -> ${3:u8}",
+   "    ensures { ${4:result ≡ x} }",
+   "{",
+   "    $0",
+   "}"
+  ],
+  "description": "a function whose result is proved for every input"
+ }
+}

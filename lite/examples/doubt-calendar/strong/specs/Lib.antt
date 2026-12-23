@@ -1,0 +1,8 @@
+from RattleGenerated.Prelude use Bool, cond, eqb, not, ℕ, ◌%◌, ◌&&◌, ◌||◌
+
+-- A year is a leap year if 4 divides it, but not if 100 does, unless 400 does.
+abbrev pub is_leap : ℕ → Bool
+is_leap year = eqb (year % 4) 0 && (not (eqb (year % 100) 0) || eqb (year % 400) 0)
+
+abbrev pub february : ℕ → ℕ
+february year = cond (is_leap year) 29 28

@@ -1,0 +1,112 @@
+//! Frames of a sensor link: 0xA5, a kind, the payload's length in two bytes (the high one first), the payload, and a
+//! check byte, which is the exclusive or of all the bytes before it.
+
+#[derive(Drop, Clone, Copy)]
+pub enum Kind {
+    Reading,
+    Alarm,
+    Heartbeat,
+}
+
+#[derive(Drop, Clone, Copy)]
+pub enum Problem {
+    TooShort,
+    WrongStart,
+    UnknownKind,
+    WrongCheck,
+}
+
+#[derive(Drop)]
+pub struct Frame {
+    pub kind: Kind,
+    pub payload: Vec<u8>,
+    /// How many bytes the whole frame took, so that the next one starts there.
+    pub size: usize,
+}
+
+const START: u8 = 0xA5;
+
+#[total]
+fn check_of(bytes: &[u8]) -> u8 {
+    let mut check = 0;
+    for &byte in bytes {
+        check ^= byte;
+    }
+    check
+}
+
+/// Reads the frame at the start of `input`, which may be anything at all.
+//@ export
+#[total]
+pub fn parse(input: &[u8]) -> Result<Frame, Problem>
+    ensures {
+        elim result [
+          | Ok frame ↦ (frame.payload ≡ take (length frame.payload) (drop 4 input.now))
+              × (frame.size ≡ length frame.payload + 5) × (frame.size ≤ length input.now)
+          | Err _ ↦ ⊤
+        ]
+    }
+{
+    if input.len() < 5 {
+        return Err(Problem::TooShort);
+    }
+    if input[0] != START {
+        return Err(Problem::WrongStart);
+    }
+    let kind = match input[1] {
+        1 => Kind::Reading,
+        2 => Kind::Alarm,
+        3 => Kind::Heartbeat,
+        _ => return Err(Problem::UnknownKind),
+    };
+    let length = input[2] as usize * 256 + input[3] as usize;
+    if input.len() - 5 < length {
+        return Err(Problem::TooShort);
+    }
+    let (_, rest) = input.split_at(4);
+    let (payload, _) = rest.split_at(length);
+    let (checked, _) = input.split_at(4 + length);
+    if check_of(checked) != input[4 + length] {
+        return Err(Problem::WrongCheck);
+    }
+    Ok(Frame { kind, payload: payload.to_vec(), size: length + 5 })
+}
+
+/// Writes a frame, or gives None if the payload is over 65535 bytes.
+//@ export
+#[total]
+pub fn build(kind: Kind, payload: &[u8]) -> Option<Vec<u8>>
+    ensures {
+        elim result [
+          | Some frame ↦ (length frame ≡ length payload.now + 5) × (length payload.now < 65536)
+          | None ↦ 65536 ≤ length payload.now
+        ]
+    }
+{
+    if payload.len() > 65535 {
+        return None;
+    }
+    let number = match kind {
+        Kind::Reading => 1,
+        Kind::Alarm => 2,
+        Kind::Heartbeat => 3,
+    };
+    let mut frame = vec![START, number, (payload.len() / 256) as u8, (payload.len() % 256) as u8];
+    frame.extend_from_slice(payload);
+    let check = check_of(&frame);
+    frame.push(check);
+    Some(frame)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{build, parse, Kind};
+
+    #[test]
+    fn reads_what_it_wrote() {
+        let frame = build(Kind::Alarm, &[7, 8, 9]).unwrap();
+        let Ok(back) = parse(&frame) else { panic!("refused") };
+        assert_eq!(back.payload, [7, 8, 9]);
+        assert_eq!(back.size, 8);
+    }
+}

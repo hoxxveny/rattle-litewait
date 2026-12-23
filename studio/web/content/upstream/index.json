@@ -1,0 +1,45 @@
+{
+  "commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+  "docs": [
+    {
+      "slug": "guide",
+      "title": "A guide to Rattle",
+      "upstream_path": "rattle/docs/GUIDE.md"
+    },
+    {
+      "slug": "reference",
+      "title": "Reference",
+      "upstream_path": "rattle/docs/REFERENCE.md"
+    },
+    {
+      "slug": "by-hand",
+      "title": "Handwritten proofs",
+      "upstream_path": "rattle/docs/BY_HAND.md"
+    },
+    {
+      "slug": "macros",
+      "title": "Macros",
+      "upstream_path": "rattle/docs/MACROS.md"
+    },
+    {
+      "slug": "threat-model",
+      "title": "Threat model",
+      "upstream_path": "rattle/docs/THREAT_MODEL.md"
+    },
+    {
+      "slug": "antt-primer",
+      "title": "AnTT primer",
+      "upstream_path": "antt/docs/primer.md"
+    },
+    {
+      "slug": "errors",
+      "title": "Messages and open goals",
+      "upstream_path": "skills/rattle/references/errors.md"
+    },
+    {
+      "slug": "first-programs",
+      "title": "About the first programs",
+      "upstream_path": "rattle/tests/first_programs/README.md"
+    }
+  ]
+}

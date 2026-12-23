@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# rattle-litewait report: a page that says what was proved, what wasn't, and what that rests on. docs/REPORT.md
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+command -v python3 >/dev/null 2>&1 || { echo "rattle-litewait: 'report' needs Python 3.9 or later" >&2; exit 1; }
+export PYTHONDONTWRITEBYTECODE=1
+exec python3 "$here/../report/report.py" "$@"

@@ -1,0 +1,32 @@
+//! Calls Java (rattle-litewait add java). UNPROVED: Rattle checks neither the Java nor the C between them.
+
+unsafe extern "C" {
+    safe fn rattle_java_start(class_path: &[u8]) -> i64;
+    safe fn rattle_java_call(class: &[u8], method: &[u8], argument: &[u8]) -> i64;
+    safe fn rattle_java_fetch(to: &mut [u8]);
+}
+
+/// Starts Java with a class path, such as `java:libs/some.jar`. Call it once, before `call`. Paths start where the program is run.
+pub fn start(class_path: &str) -> Result<(), String> {
+    match answer(rattle_java_start(class_path.as_bytes())) {
+        Ok(_) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+/// Calls `public static String method(String argument)` of a class such as `com.example.Text`. Gives the result, or Java's
+/// exception as text.
+pub fn call(class: &str, method: &str, argument: &str) -> Result<String, String> {
+    answer(rattle_java_call(class.as_bytes(), method.as_bytes(), argument.as_bytes()))
+}
+
+fn answer(code: i64) -> Result<String, String> {
+    let failed = code < 0;
+    let length = if failed { -(code + 1) } else { code };
+    let mut bytes = vec![0u8; length as usize];
+    rattle_java_fetch(&mut bytes);
+    match String::from_utf8(bytes) {
+        Ok(text) => if failed { Err(text) } else { Ok(text) },
+        Err(_) => Err(String::from("the answer isn't UTF-8")),
+    }
+}

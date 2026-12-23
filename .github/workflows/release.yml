@@ -1,0 +1,42 @@
+name: Release
+
+# Publish a release with a new tag, such as v0.2.0, on GitHub, and this adds the files to it.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and pack the skill, and pack the VS Code extension
+        run: |
+          bash skill/tests/test_skill.sh
+          bash skill/build-skill.sh
+          python3 editors/vscode/pack.py dist/rattle-litewait.vsix
+          (cd dist && sha256sum rattle-litewait.skill > rattle-litewait.skill.sha256)
+      - name: Get the bundles from the branch bundle-parts, if it exists
+        run: |
+          set -euo pipefail
+          git ls-remote --exit-code origin bundle-parts > /dev/null || { echo "There is none, so add the bundles to the release by hand"; exit 0; }
+          git fetch --depth 1 origin bundle-parts
+          for kind in lite proofs; do
+            url=$(jq -r ".$kind.url" skill/rattle-litewait/release.json) sum=$(jq -r ".$kind.sha256" skill/rattle-litewait/release.json)
+            file=dist/$(basename "$url")
+            for part in $(git ls-tree --name-only FETCH_HEAD "$kind/" | sort); do git cat-file blob "FETCH_HEAD:$part"; done > "$file"
+            echo "$sum  $file" | sha256sum -c -      # only the files that the plugin pins
+            (cd dist && sha256sum "$(basename "$file")" > "$(basename "$file").sha256")
+          done
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          awk -v v="## ${GITHUB_REF_NAME#v} " 'index($0, v) == 1 {on = 1; next} /^## / {on = 0} on' CHANGELOG.md > notes.md
+          # Publishing a release on GitHub's page makes the tag that starts this, so the release may be there already.
+          gh release view "$GITHUB_REF_NAME" > /dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --verify-tag --title "Rattle Litewait $GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          gh release edit "$GITHUB_REF_NAME" --title "Rattle Litewait $GITHUB_REF_NAME" --notes-file notes.md

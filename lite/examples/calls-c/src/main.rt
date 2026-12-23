@@ -1,0 +1,36 @@
+#![dialect(Rust)]
+
+//! Calls three kinds of foreign function: our own C with integers, our own C with a buffer, and libc.
+
+use std::ffi::{c_char, c_int};
+
+// The compiler can't check these against the C: each has to match the function in c/helpers.c, or libc's.
+// A function is `unsafe` to call unless it is marked `safe`. Mark it so only if no arguments can break it.
+unsafe extern "C" {
+    safe fn add_scaled(a: c_int, b: c_int, scale: c_int) -> i64;
+
+    // A slice is two of C's parameters: the address, then the length as a size_t.
+    safe fn fill_squares(numbers: &mut [u32]) -> u64;
+
+    // A raw pointer could point anywhere, so calling these needs `unsafe`.
+    fn count_byte(text: *const c_char, wanted: c_char) -> c_int;
+    fn strlen(text: *const c_char) -> usize;
+
+    safe fn getpid() -> c_int;
+}
+
+fn main() {
+    println!("add_scaled(2, 3, -10) = {}", add_scaled(2, 3, -10));
+
+    let mut squares = [0u32; 5];
+    let total = fill_squares(&mut squares);
+    println!("fill_squares gave {:?}, total {}", squares, total);
+
+    // C needs the zero byte at the end, which a Rattle string doesn't have by itself.
+    let text = "banana\0".as_bytes().as_ptr() as *const c_char;
+    // SAFETY: `text` points to a static string that ends with a zero byte, and C only reads it.
+    let (length, count) = unsafe { (strlen(text), count_byte(text, b'a' as c_char)) };
+    println!("strlen(\"banana\") = {}, and it has {} a's", length, count);
+
+    println!("getpid() is positive: {}", getpid() > 0);
+}

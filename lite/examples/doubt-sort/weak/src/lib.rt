@@ -1,0 +1,34 @@
+#![targets("x86_64-linux")]
+//! Insertion sort.
+
+/// Puts one number into a sorted list.
+#[total]
+fn insert(sorted: &[u32], x: u32) -> Vec<u32>
+    ensures { result ≡ specs.insert x sorted.now }
+{
+    let mut out = Vec::new();
+    let mut is_placed = false;
+    for &y in sorted {
+        if !is_placed && x <= y {
+            out.push(x);
+            is_placed = true;
+        }
+        out.push(y);
+    }
+    if !is_placed {
+        out.push(x);
+    }
+    out
+}
+
+/// The same numbers, smallest first.
+#[total]
+pub fn sort(items: &[u32]) -> Vec<u32>
+    ensures { specs.Sorted result }
+{
+    let mut sorted = Vec::new();
+    for &item in items {
+        sorted = insert(&sorted, item);
+    }
+    sorted
+}

@@ -1,0 +1,78 @@
+{
+  "name": "rattle-litewait",
+  "displayName": "Rattle Litewait",
+  "description": "Rattle in VS Code: errors from the real compiler, proofs from the real proof checker, and the values at which a claim fails. Unofficial.",
+  "version": "0.2.0",
+  "publisher": "rattle-litewait",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/hoxxveny/rattle-litewait" },
+  "preview": true,
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Programming Languages", "Linters"],
+  "keywords": ["rattle", "antt", "proof", "verification"],
+  "main": "./extension.js",
+  "activationEvents": ["workspaceContains:**/src/main.rt", "workspaceContains:**/src/lib.rt"],
+  "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Only colours and snippets work until you trust the folder, since tests run its code.",
+      "restrictedConfigurations": ["rattle.verifyOnSave"]
+    },
+    "virtualWorkspaces": { "supported": "limited", "description": "Only colours and snippets work: the compiler needs files on a disk." }
+  },
+  "contributes": {
+    "configurationDefaults": {
+      "[rattle]": { "files.eol": "\n" },
+      "[antt]": { "files.eol": "\n" }
+    },
+    "languages": [
+      { "id": "rattle", "aliases": ["Rattle"], "extensions": [".rt"], "configuration": "./language-rattle.json" },
+      { "id": "antt", "aliases": ["AnTT"], "extensions": [".antt"], "configuration": "./language-antt.json" },
+      { "id": "rattle-litewait-conf", "aliases": ["Rattle Litewait settings"], "filenames": ["rattle-litewait.conf"], "configuration": "./language-conf.json" }
+    ],
+    "grammars": [
+      {
+        "language": "rattle", "scopeName": "source.rattle", "path": "./syntaxes/rattle.tmLanguage.json",
+        "embeddedLanguages": { "meta.embedded.block.antt": "antt" }
+      },
+      { "language": "antt", "scopeName": "source.antt", "path": "./syntaxes/antt.tmLanguage.json" }
+    ],
+    "snippets": [
+      { "language": "rattle", "path": "./snippets/rattle.json" },
+      { "language": "antt", "path": "./snippets/antt.json" },
+      { "language": "rattle", "path": "./snippets/symbols.json" },
+      { "language": "antt", "path": "./snippets/symbols.json" }
+    ],
+    "commands": [
+      { "command": "rattle.verify", "title": "Prove This Program", "category": "Rattle", "icon": "$(verified)", "enablement": "isWorkspaceTrusted" },
+      { "command": "rattle.check", "title": "Check Types", "category": "Rattle", "enablement": "isWorkspaceTrusted" },
+      { "command": "rattle.run", "title": "Run in the Interpreter", "category": "Rattle", "enablement": "isWorkspaceTrusted" },
+      { "command": "rattle.test", "title": "Run the Tests (Unproved)", "category": "Rattle", "enablement": "isWorkspaceTrusted" },
+      { "command": "rattle.cancel", "title": "Stop the Current Run", "category": "Rattle", "enablement": "isWorkspaceTrusted" },
+      { "command": "rattle.showStatus", "title": "Show What Was Proved", "category": "Rattle", "enablement": "isWorkspaceTrusted" },
+      { "command": "rattle.acceptContracts", "title": "Accept the Changed Contracts", "category": "Rattle", "enablement": "isWorkspaceTrusted" },
+      { "command": "rattle.restart", "title": "Restart the Language Server", "category": "Rattle", "enablement": "isWorkspaceTrusted" }
+    ],
+    "menus": {
+      "editor/title": [{ "command": "rattle.verify", "when": "editorLangId == rattle || editorLangId == antt", "group": "navigation" }]
+    },
+    "configuration": {
+      "title": "Rattle Litewait",
+      "properties": {
+        "rattle.path": {
+          "type": "string", "default": "rattle-litewait", "scope": "machine",
+          "markdownDescription": "The `rattle-litewait` command, or its whole path, on the machine that has the files (in WSL, a Linux path). A project can't set this."
+        },
+        "rattle.home": {
+          "type": "string", "default": "", "scope": "machine",
+          "markdownDescription": "The bundle's folder, as `RATTLE_LITEWAIT_HOME`. Leave it empty if `rattle-litewait` finds its own."
+        },
+        "rattle.verifyOnSave": {
+          "type": "boolean", "default": false,
+          "markdownDescription": "Prove the program on each save. It takes seconds and about 1 GB of memory for a small one, and more for a large one."
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle_litewait//:defs.bzl", "rattle_litewait_library")
+
+# A crate brings its own C to each program that uses it.
+rattle_litewait_library(
+    name = "checksum",
+    c_srcs = ["c/adler32.c"],
+    visibility = ["//visibility:public"],
+)

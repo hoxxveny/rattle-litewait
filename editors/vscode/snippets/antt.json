@@ -1,0 +1,58 @@
+{
+ "proof file header": {
+  "prefix": "proof file header",
+  "body": [
+   "from RattleGenerated.Prelude use ThisTarget",
+   "mod ${1:proofs} ⦃this_target : ThisTarget⦄ where",
+   "",
+   "use Rattle.${2:crate}.crate.needs as needs",
+   "$0"
+  ],
+  "description": "the two lines proof files start with (guide: Proofs)"
+ },
+ "default tactic": {
+  "prefix": "default tactic",
+  "body": [
+   "pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic"
+  ],
+  "description": "try the default tactic on every goal you haven't proven (guide)"
+ },
+ "abbrev pub": {
+  "prefix": "abbrev pub",
+  "body": [
+   "abbrev pub ${1:name} : ${2:ℕ → ℕ}",
+   "${1:name} ${3:x} = ${4:x}"
+  ],
+  "description": "a definition proofs can see through"
+ },
+ "from … use": {
+  "prefix": "from … use",
+  "body": [
+   "from ${1:Prim.Native.Nat} use ${2:ℕ}"
+  ],
+  "description": "import names"
+ },
+ "elim": {
+  "prefix": "elim",
+  "body": [
+   "elim ${1:known.x} [ ${2:inl way} ↦ ${3:grind_qf} | ${4:inr way} ↦ ${5:grind_qf} ]"
+  ],
+  "description": "case analysis"
+ },
+ "loop invariants": {
+  "prefix": "invariants",
+  "body": [
+   "from RattleGenerated.Prelude use ThisTarget",
+   "mod invariants ⦃this_target : ThisTarget⦄ where",
+   "",
+   "from Rattle.${1:crate}.crate.given use ${2:function}-given",
+   "from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≡◌, ◌≤◌, ◌<◌",
+   "",
+   "abbrev pub ${2:function} {𝓁} : ${2:function}-given {𝓁, _}",
+   "${2:function} = record {",
+   "  loop-${3:i} = λ now. ${4:now.i ≤ length now.xs.now};",
+   "}"
+  ],
+  "description": "proofs/Invariants.antt: what holds each time a loop starts again"
+ }
+}

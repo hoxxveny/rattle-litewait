@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# rattle-litewait export: packages for other languages from a proved Rattle library. docs/EXPORT.md describes it.
+set -euo pipefail
+here=$(dirname "$(readlink -f "$0")")
+if ! command -v python3 >/dev/null 2>&1 || ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))'; then
+  echo "rattle-litewait: export needs Python 3.9 or later" >&2
+  exit 1
+fi
+: "${RATTLE_LITEWAIT:=$(readlink -f "$here/../../bin/rattle-litewait")}" "${RATTLE_LITEWAIT_HOME:=$(dirname "$(dirname "$RATTLE_LITEWAIT")")}"
+export RATTLE_LITEWAIT RATTLE_LITEWAIT_HOME
+exec python3 -B "$here/../export/export.py" "$@"

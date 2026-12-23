@@ -1,0 +1,13 @@
+# SPDX-License-Identifier: Apache-2.0
+
+load("@rattle_litewait//:defs.bzl", "rattle_litewait_binary")
+
+# bazel run :calls_c
+rattle_litewait_binary(
+    name = "calls_c",
+    c_srcs = [
+        "c/helpers.c",
+        "c/helpers.h",
+    ],
+    deps = ["//checksum"],
+)

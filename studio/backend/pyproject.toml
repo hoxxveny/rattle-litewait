@@ -1,0 +1,39 @@
+[project]
+name = "rattle-studio"
+version = "0.1.0"
+description = "Rattle Studio: a browser IDE that runs the genuine Rattle toolchain on remote Linux workers"
+requires-python = ">=3.11"
+license = { text = "Apache-2.0" }
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn[standard]>=0.30",
+  "sqlalchemy>=2.0",
+  "psycopg[binary]>=3.2",
+  "argon2-cffi>=23",
+  "redis>=5",
+  "boto3>=1.34",
+  "pydantic>=2.7",
+  "pydantic-settings>=2.3",
+  "email-validator>=2.1",
+  "python-multipart>=0.0.9",
+  "psutil>=5.9",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "httpx>=0.27", "moto[s3]>=5"]
+
+[project.scripts]
+studio = "studio.cli:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["studio*"]
+
+[tool.setuptools.package-data]
+studio = ["templates/**/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

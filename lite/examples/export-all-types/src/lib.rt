@@ -1,0 +1,277 @@
+//! One function for each way that a value can cross, for test_export.sh. For real examples, see ../export-frame and
+//! ../export-arm.
+
+mod shapes;
+
+pub use shapes::{describe, Description, Look, Part};
+
+//@ export
+#[total]
+pub fn echo_u8(value: u8) -> u8
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_u16(value: u16) -> u16
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_u32(value: u32) -> u32
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_u64(value: u64) -> u64
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_usize(value: usize) -> usize
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_i8(value: i8) -> i8
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_i16(value: i16) -> i16
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_i32(value: i32) -> i32
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_i64(value: i64) -> i64
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_isize(value: isize) -> isize
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_f32(value: f32) -> f32
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_f64(value: f64) -> f64
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn echo_bool(value: bool) -> bool
+    ensures { result ≡ value }
+{
+    value
+}
+
+//@ export
+#[total]
+pub fn copy_u8(values: &[u8]) -> Vec<u8>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_u16(values: &[u16]) -> Vec<u16>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_u32(values: &[u32]) -> Vec<u32>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_u64(values: &[u64]) -> Vec<u64>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_usize(values: &[usize]) -> Vec<usize>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_i8(values: &[i8]) -> Vec<i8>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_i16(values: &[i16]) -> Vec<i16>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_i32(values: &[i32]) -> Vec<i32>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_i64(values: &[i64]) -> Vec<i64>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_isize(values: &[isize]) -> Vec<isize>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_f32(values: &[f32]) -> Vec<f32>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn copy_f64(values: &[f64]) -> Vec<f64>
+    ensures { result ≡ values.now }
+{
+    values.to_vec()
+}
+
+//@ export
+#[total]
+pub fn same_text(text: &str) -> String
+    ensures { result ≡ text.now }
+{
+    String::from(text)
+}
+
+/// Takes a text and a list by value.
+//@ export
+#[total]
+pub fn sizes(text: String, list: Vec<u16>) -> (usize, usize)
+    ensures { (result.0 ≡ length text) × (result.1 ≡ length list) }
+{
+    (text.len(), list.len())
+}
+
+/// Two outputs at once, on either side of a Result.
+//@ export
+#[total]
+pub fn sort_out(numbers: &[i32], is_good: bool) -> Result<(Vec<i32>, String), (bool, Vec<i32>)>
+    ensures {
+        elim result [
+          | Ok it ↦ (is_good ≡ true) × (it.0 ≡ numbers.now)
+          | Err it ↦ (is_good ≡ false) × (it.1 ≡ numbers.now)
+        ]
+    }
+{
+    if is_good { Ok((numbers.to_vec(), String::from("good"))) } else { Err((false, numbers.to_vec())) }
+}
+
+//@ export
+#[total]
+pub fn only_positive(value: i64) -> Result<(), String> {
+    if value > 0 { Ok(()) } else { Err(String::from("it isn't positive")) }
+}
+
+/// The value, unless it is infinite or a NaN.
+//@ export
+#[total]
+pub fn finite(value: f64) -> Option<f64>
+    ensures { elim result [ Some it ↦ it ≡ value | None ↦ ⊤ ] }
+{
+    if value.is_finite() { Some(value) } else { None }
+}
+
+/// Names that are words in other languages.
+//@ export
+#[total]
+pub fn delete(class: u8, func: u8, int: u8) -> u8
+    ensures { result ≡ func }
+{
+    let _ = (class, int);
+    func
+}
+
+//@ export
+#[total]
+pub fn nothing() {}
+
+/// It panics at 0, which ends the caller's process.
+//@ export
+pub fn must_not_be_zero(value: u32) -> u32
+    ensures { result ≡ value }
+{
+    if value == 0 {
+        panic!();
+    }
+    value
+}

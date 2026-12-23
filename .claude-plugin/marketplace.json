@@ -1,0 +1,12 @@
+{
+  "name": "rattle-litewait",
+  "description": "Rattle Litewait: write code that a proof checker accepts, on an ordinary PC. Unofficial.",
+  "owner": { "name": "The Rattle Litewait authors" },
+  "plugins": [
+    {
+      "name": "rattle-litewait",
+      "source": "./skill",
+      "description": "Sets up Anthropic's Rattle language on your PC, and lets Claude write, run and prove code with it. Unofficial community project."
+    }
+  ]
+}
