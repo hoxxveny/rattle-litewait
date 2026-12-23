@@ -1,5 +1,12 @@
 # Changelog
 
+## Plugin 0.2.1 — 2026-12-23
+
+The bundles are still those of 0.2.0.
+
+- The plugin has its own README, icon and licence, and says which hosts it downloads from. [PRIVACY.md](PRIVACY.md) is new.
+- The proof tools take the open project from Claude Code's environment, and no longer from an argument.
+
 ## 0.2.0 — 2026-12-22 (early preview)
 
 The first public version, for upstream Rattle commit `3237c1496bb7566637d2bacf51c67d8c984d4e56`.

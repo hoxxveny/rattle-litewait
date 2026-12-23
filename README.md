@@ -187,4 +187,4 @@ The Claude app can use the skill too: upload `rattle-litewait.skill` from Releas
 
 **Broke something, or proved something cool?** [Open an issue](https://github.com/hoxxveny/rattle-litewait/issues).
 
-[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · Apache-2.0. Rattle is © Anthropic PBC. The downloads carry the licences of everything inside them.
+[Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Privacy](PRIVACY.md) · Apache-2.0. Rattle is © Anthropic PBC. The downloads carry the licences of everything inside them.

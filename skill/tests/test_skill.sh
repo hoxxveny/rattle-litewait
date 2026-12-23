@@ -86,3 +86,8 @@ ok "setup.sh installs the pinned file"
 ! HOME=$T/nobody RATTLE_LITEWAIT_HOME='' bash "$SKILL/scripts/serve.sh" mcp > "$T/log" 2>&1
 grep -q "set up Rattle" "$T/log"
 ok "with nothing installed, the servers say how to set it up"
+mkdir -p "$T/stub/bin"; printf '#!/bin/sh\nprintf "%%s|" "$@"\n' > "$T/stub/bin/rattle-litewait"; chmod +x "$T/stub/bin/rattle-litewait"
+serve() { RATTLE_LITEWAIT_HOME=$T/stub bash "$SKILL/scripts/serve.sh" "$@"; }
+[ "$(CLAUDE_PROJECT_DIR="/a b" serve mcp)" = "mcp|/a b|" ] && [ "$(cd "$T" && env -u CLAUDE_PROJECT_DIR RATTLE_LITEWAIT_HOME="$T/stub" bash "$SKILL/scripts/serve.sh" mcp)" = "mcp|$T|" ]
+[ "$(CLAUDE_PROJECT_DIR=/a serve mcp /b)" = "mcp|/b|" ] && [ "$(CLAUDE_PROJECT_DIR=/a serve lsp)" = "lsp|" ]
+ok "the proof tools get only the project that Claude Code has open"
